@@ -762,7 +762,8 @@ describe('migrate', () => {
 describe('convertExpression', () => {
   it('translates operators', () => {
     expect(convertOperator('numberOperatorIsAtLeast')).toBe('NUMBER_OPERATOR_IS_AT_LEAST');
-    expect(convertOperator('dateOperatorInTheLast')).toBeUndefined();
+    expect(convertOperator('dateOperatorInTheLast')).toBe('DATE_OPERATOR_IS_IN_THE_LAST');
+    expect(convertOperator('dateOperatorIsSoon')).toBeUndefined();
   });
 
   it('keeps which filters narrow the choices of the next ones', () => {

@@ -68,7 +68,7 @@ These steps have not been tested yet; converted apps have only been opened in th
 | Splash                                                                                   | Splash window                                      |
 | About                                                                                    | Text                                               |
 | Search, with its own locators and layers                                                 | Search                                             |
-| Filter and Query, with their conditions and the values asked to the reader               | Filter and Query                                   |
+| Filter and Query, with conditions, values asked to the reader, spatial filters and order | Filter and Query                                   |
 | Layer List, with its hidden layers                                                       | Map Layers                                         |
 | Print, with the templates of its service                                                 | Print                                              |
 | Infographic, with its texts, images, numbers, gauges and charts                          | A panel with the same cells: Text, Image and Chart |
@@ -106,7 +106,7 @@ Also different:
 - Widgets that offered several kinds of chart for the same data show the first one.
 - Rules of Smart Editor, such as fields that depend on others, and presets have to be set again.
 - Only the large screen layout is written. Experience Builder derives the others from it.
-- Filters by relative dates ("in the last 30 days") and spatial filters of queries have to be set again.
+- Filters by fixed dates have to be set again. Queries do not preselect a spatial filter or keep the symbols of their results. To query by the features of another layer, readers select them on the map first.
 - Apps with a 3D web scene are not supported.
 
 ## Use it as a library

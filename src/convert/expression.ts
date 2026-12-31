@@ -9,7 +9,18 @@ export interface WabExpression {
 interface WabCondition {
   fieldObj?: { name?: string; label?: string; shortType?: string };
   operator?: string;
-  valueObj?: { type?: string; value?: unknown; value1?: unknown; value2?: unknown };
+  valueObj?: {
+    type?: string;
+    value?: unknown;
+    value1?: unknown;
+    value2?: unknown;
+    /** Dates that move with the calendar, such as `today` or `thisMonth`. */
+    virtualDate?: unknown;
+    virtualDate1?: unknown;
+    virtualDate2?: unknown;
+    /** Unit of "in the last", such as `dateOperatorDays`. */
+    range?: unknown;
+  };
   interactiveObj?: { prompt?: string; hint?: string; cascade?: string | boolean } | null;
   caseSensitive?: boolean;
 }
@@ -21,13 +32,17 @@ export interface ConvertedExpression {
   unsupported: string[];
   /** Fields whose saved dates were dropped because the reader is asked for them anyway. */
   droppedDates: string[];
+  /** Some condition has a value before the reader writes any. */
+  filtersAtOnce: boolean;
+  /** Some condition is filled in by the reader. */
+  asks: boolean;
 }
 
 const OPERATORS = new Set(
   [
     'STRING:IS,IS_NOT,STARTS_WITH,ENDS_WITH,CONTAINS,DOES_NOT_CONTAIN,IS_ANY_OF,IS_NONE_OF,IS_BLANK,IS_NOT_BLANK',
     'NUMBER:IS,IS_NOT,IS_AT_LEAST,IS_LESS_THAN,IS_AT_MOST,IS_GREATER_THAN,IS_ANY_OF,IS_NONE_OF,IS_BETWEEN,IS_NOT_BETWEEN,IS_BLANK,IS_NOT_BLANK',
-    'DATE:IS_ON,IS_NOT_ON,IS_BEFORE,IS_AFTER,IS_ON_OR_BEFORE,IS_ON_OR_AFTER,IS_BETWEEN,IS_NOT_BETWEEN,IS_BLANK,IS_NOT_BLANK',
+    'DATE:IS_ON,IS_NOT_ON,IS_BEFORE,IS_AFTER,IS_ON_OR_BEFORE,IS_ON_OR_AFTER,IS_BETWEEN,IS_NOT_BETWEEN,IS_BLANK,IS_NOT_BLANK,IS_IN,IS_NOT_IN,IS_IN_THE_LAST,IS_NOT_IN_THE_LAST',
   ].flatMap((line) => {
     const [type = '', names = ''] = line.split(':');
     return names.split(',').map((name) => `${type}_OPERATOR_${name}`);
@@ -38,9 +53,12 @@ const OPERATORS = new Set(
 export function convertOperator(operator: string | undefined): string | undefined {
   const name = String(operator ?? '')
     .replace(/([A-Z])/g, '_$1')
-    .toUpperCase();
+    .toUpperCase()
+    .replace(/^DATE_OPERATOR_(NOT_)?IN_THE_LAST$/, 'DATE_OPERATOR_IS_$1IN_THE_LAST');
   return OPERATORS.has(name) ? name : undefined;
 }
+
+const isEmpty = (value: unknown): boolean => value === null || value === undefined || value === '';
 
 interface Choice {
   value: unknown;
@@ -60,23 +78,85 @@ function toChoices(value: unknown): Choice[] {
   });
 }
 
+/** Dates that move with the calendar, by their Web AppBuilder name. */
+const RELATIVE_DATES: Record<string, Json> = {
+  today: { value: 'TODAY', label: 'Today', isUTC: true },
+  yesterday: { value: 'YESTERDAY', label: 'Yesterday', isUTC: true },
+  tomorrow: { value: 'TOMORROW', label: 'Tomorrow', isUTC: true },
+};
+const DATE_RANGES: Record<string, Json> = {
+  thisWeek: { value: 'THIS_WEEK', label: 'this week' },
+  thisMonth: { value: 'THIS_MONTH', label: 'this month' },
+  thisQuarter: { value: 'THIS_QUARTER', label: 'this quarter' },
+  thisYear: { value: 'THIS_YEAR', label: 'this year' },
+};
+const DATE_UNITS: Record<string, string> = {
+  dateOperatorMinutes: 'MINUTE',
+  dateOperatorHours: 'HOUR',
+  dateOperatorDays: 'DAY',
+  dateOperatorWeeks: 'WEEK',
+  dateOperatorMonths: 'MONTH',
+  dateOperatorYears: 'YEAR',
+};
+
+interface DateValue {
+  inputEditor: string;
+  value: Array<Json | null> | null;
+  /** It has everything it compares with. */
+  isComplete: boolean;
+  /** It has a date of the calendar, which is written in the time zone of the author. */
+  hasFixedDate: boolean;
+}
+
+/** The dates of a condition; undefined for conditions on other types and for "is blank". */
+function convertDates({ valueObj }: WabCondition, operator: string): DateValue | undefined {
+  if (!operator.startsWith('DATE') || operator.endsWith('_BLANK')) return undefined;
+  const saved = valueObj ?? {};
+  if (operator.endsWith('_IN_THE_LAST')) {
+    const amount = isEmpty(saved.value) ? NaN : Number(saved.value);
+    const isComplete = Number.isFinite(amount) && amount > 0;
+    const value = [{ value: isComplete ? amount : null, label: DATE_UNITS[String(saved.range)] ?? 'DAY' }];
+    return { inputEditor: 'NUMBER_LIST_SELECTOR', value, isComplete, hasFixedDate: false };
+  }
+  const isRange = operator.endsWith('_IN');
+  const isDouble = operator.endsWith('_BETWEEN');
+  const known = isRange ? DATE_RANGES : RELATIVE_DATES;
+  const ends = isDouble
+    ? [
+        [saved.virtualDate1, saved.value1],
+        [saved.virtualDate2, saved.value2],
+      ]
+    : [[saved.virtualDate, saved.value]];
+  const value = ends.map(([name]) => known[String(name)] ?? null);
+  return {
+    inputEditor: isRange ? 'DATE_RANGE_SELECTOR' : isDouble ? 'DOUBLE_DATE_PICKER' : 'DATE_PICKER',
+    value: value.some(Boolean) ? value : null,
+    isComplete: value.every(Boolean),
+    hasFixedDate: ends.some(([, date], index) => !value[index] && !isEmpty(date)),
+  };
+}
+
 function convertValue(condition: WabCondition, operator: string): Json {
   const { type, value, value1, value2 } = condition.valueObj ?? {};
-  const isDate = operator.startsWith('DATE');
+  const dates = convertDates(condition, operator);
   if (operator.endsWith('_BLANK')) {
     return { isValid: true, sourceType: 'USER_INPUT', inputEditor: 'BLANK_SELECTOR', value: null };
   }
+  if (dates && (dates.value || operator.endsWith('_BETWEEN') || operator.endsWith('_IN'))) {
+    const { inputEditor, value: relative } = dates;
+    return { isValid: true, sourceType: 'USER_INPUT', inputEditor, value: relative };
+  }
   if (operator.endsWith('_BETWEEN')) {
     const range = [value1, value2].map((entry) => ({ value: entry, label: String(entry) }));
-    const complete = !isDate && range.every((entry) => entry.value !== null && entry.value !== undefined);
+    const complete = range.every((entry) => entry.value !== null && entry.value !== undefined);
     return {
       isValid: true,
       sourceType: 'USER_INPUT',
-      inputEditor: isDate ? 'DOUBLE_DATE_PICKER' : 'DOUBLE_NUMBER_SELECTOR',
+      inputEditor: 'DOUBLE_NUMBER_SELECTOR',
       value: complete ? range : null,
     };
   }
-  const choices = isDate ? [] : toChoices(value);
+  const choices = dates ? [] : toChoices(value);
   const [sourceType, inputEditor] =
     type === 'uniquePredefined'
       ? ['UNIQUE_PREDEFINED', 'UNIQUE_PREDEFINED_SELECTOR']
@@ -86,7 +166,7 @@ function convertValue(condition: WabCondition, operator: string): Json {
           ? ['MULTIPLE', 'MULTIPLE_SELECT']
           : type === 'unique'
             ? ['UNIQUE', 'SIMPLE_SELECT']
-            : ['USER_INPUT', isDate ? 'DATE_PICKER' : 'TEXT_BOX'];
+            : ['USER_INPUT', dates ? dates.inputEditor : 'TEXT_BOX'];
   const plain = choices.map(({ value: entry, label }) => ({ value: entry, label }));
   return {
     isValid: true,
@@ -95,8 +175,6 @@ function convertValue(condition: WabCondition, operator: string): Json {
     value: choices.length === 0 ? null : sourceType.endsWith('PREDEFINED') ? choices : plain,
   };
 }
-
-const isEmpty = (value: unknown): boolean => value === null || value === undefined || value === '';
 
 /** Whether a condition lacks the value it compares with. */
 function lacksValue({ valueObj = {} }: WabCondition, operator: string): boolean {
@@ -110,7 +188,14 @@ const CASCADES: Record<string, string> = { all: 'ALL', previous: 'PREVIOUS' };
 
 /** Rewrites a filter in the format of the Experience Builder SQL expression builder. */
 export function convertExpression(source: WabExpression): ConvertedExpression {
-  const result: ConvertedExpression = { expression: {}, fields: [], unsupported: [], droppedDates: [] };
+  const result: ConvertedExpression = {
+    expression: {},
+    fields: [],
+    unsupported: [],
+    droppedDates: [],
+    filtersAtOnce: false,
+    asks: false,
+  };
 
   const convertPart = (part: WabCondition | WabExpression): Json[] => {
     if (!part || typeof part !== 'object') {
@@ -125,20 +210,21 @@ export function convertExpression(source: WabExpression): ConvertedExpression {
     const field = condition.fieldObj?.name;
     const operator = convertOperator(condition.operator);
     const ask = condition.interactiveObj;
-    const hasSavedDate =
-      operator?.startsWith('DATE') === true &&
-      !operator.endsWith('_BLANK') &&
-      [condition.valueObj?.value, condition.valueObj?.value1, condition.valueObj?.value2].some(Boolean);
+    const dates = operator ? convertDates(condition, operator) : undefined;
+    const hasSavedDate = dates?.hasFixedDate === true;
     const source = condition.valueObj?.type;
     if (!field || !operator || source === 'field' || (hasSavedDate && !ask)) {
       result.unsupported.push(`${field ?? 'unknown field'} (${condition.operator ?? 'no operator'})`);
       return [];
     }
-    if (!ask && lacksValue(condition, operator)) {
+    const hasValue = dates ? dates.isComplete : !lacksValue(condition, operator);
+    if (!ask && !hasValue) {
       result.unsupported.push(`${field} (${condition.operator}, without a value)`);
       return [];
     }
     if (hasSavedDate) result.droppedDates.push(field);
+    if (hasValue) result.filtersAtOnce = true;
+    if (ask) result.asks = true;
     if (!result.fields.includes(field)) result.fields.push(field);
     return [
       {

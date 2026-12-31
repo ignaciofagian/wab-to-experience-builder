@@ -1,10 +1,10 @@
-import type { Json } from '../types.ts';
+import type { DataSourceRef, Json } from '../types.ts';
 import { MAP_WIDGET_ID, type AppBuilder } from './app-builder.ts';
 import { list, text, texts } from './helpers.ts';
 
 const WORLD_GEOCODER = /geocode(-api)?\.arcgis\.com\/arcgis\/rest\/services\/World\/GeocodeServer/i;
 
-interface WabSearchSource {
+export interface WabSearchSource {
   type?: string;
   url?: string;
   name?: string;
@@ -19,14 +19,52 @@ interface WabSearchSource {
 
 const field = (name: string, type = 'STRING', alias = name): Json => ({ jimuName: name, name, type, alias });
 
-/** Search with the default geocoder needs no sources; anything else lists its own. */
-export async function convertSearch(config: Json, label: string, app: AppBuilder): Promise<string> {
-  const sources = list(config.sources).map((source) => ({
+export const searchSources = (config: Json): WabSearchSource[] =>
+  list(config.sources).map((source) => ({
     ...source,
     url: text(source.url),
     layerId: text(source.layerId),
     searchFields: texts(source.searchFields),
   })) as WabSearchSource[];
+
+/** A layer where features are searched by their fields. */
+export async function layerSource(
+  source: WabSearchSource,
+  configId: string,
+  name: string,
+  label: string,
+  app: AppBuilder,
+): Promise<{ item: Json; ref: DataSourceRef } | undefined> {
+  const displayed = source.displayField ? [source.displayField] : [];
+  const searched = source.searchFields?.length ? source.searchFields : displayed;
+  const ref =
+    searched.length > 0
+      ? await app.layerRef(source.layerId, source.url, name, [...searched, ...displayed])
+      : undefined;
+  if (!ref) {
+    app.report.unsupported('widget', `${label}: ${name}`, 'Its layer or search fields are unknown.');
+    return undefined;
+  }
+  const info = await app.layerInfo(source.layerId, source.url);
+  const known = (one: string): Json => field(one, info.type(one), info.alias(one));
+  const item = {
+    configId,
+    icon: null,
+    label: name,
+    hint: source.placeholder ?? '',
+    searchServiceType: 'FeatureService',
+    useDataSource: ref,
+    searchFields: searched.map(known),
+    displayFields: (displayed.length > 0 ? displayed : searched).map(known),
+    searchExact: source.exactMatch === true,
+    searchInCurrentMapExtent: source.searchInCurrentMapExtent === true,
+  };
+  return { item, ref };
+}
+
+/** Search with the default geocoder needs no sources; anything else lists its own. */
+export async function convertSearch(config: Json, label: string, app: AppBuilder): Promise<string> {
+  const sources = searchSources(config);
   const base = {
     searchResultView: 'Result_Panel',
     arrangementStyle: 'Style1',
@@ -56,31 +94,10 @@ export async function convertSearch(config: Json, label: string, app: AppBuilder
     const configId = `config_${items.length}`;
     const name = text(source.name)?.trim() ?? `Source ${items.length + 1}`;
     if (source.type === 'query') {
-      const displayed = source.displayField ? [source.displayField] : [];
-      const searched = source.searchFields?.length ? source.searchFields : displayed;
-      const ref =
-        searched.length > 0
-          ? await app.layerRef(source.layerId, source.url, name, [...searched, ...displayed])
-          : undefined;
-      if (!ref) {
-        app.report.unsupported('widget', `${label}: ${name}`, 'Its layer or search fields are unknown.');
-        continue;
-      }
-      const info = await app.layerInfo(source.layerId, source.url);
-      const known = (one: string): Json => field(one, info.type(one), info.alias(one));
-      items.push({
-        configId,
-        icon: null,
-        label: name,
-        hint: source.placeholder ?? '',
-        searchServiceType: 'FeatureService',
-        useDataSource: ref,
-        searchFields: searched.map(known),
-        displayFields: (displayed.length > 0 ? displayed : searched).map(known),
-        searchExact: source.exactMatch === true,
-        searchInCurrentMapExtent: source.searchInCurrentMapExtent === true,
-      });
-      useDataSources.push(ref);
+      const layer = await layerSource(source, configId, name, label, app);
+      if (!layer) continue;
+      items.push(layer.item);
+      useDataSources.push(layer.ref);
     } else if (source.url) {
       const utilityId = app.addUtility('GEOCODING', source.url, name);
       const output = `${id}_output_${configId}`;

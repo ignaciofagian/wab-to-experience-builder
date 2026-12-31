@@ -1,6 +1,7 @@
 import type { Extent, Json, WabWidget } from '../types.ts';
 import { analysis, geoprocessing } from './analysis.ts';
 import { MAP_DATA_SOURCE_ID, type AppBuilder } from './app-builder.ts';
+import { basemapGallery } from './basemaps.ts';
 import {
   chart,
   coordinateConversion,
@@ -11,6 +12,7 @@ import {
   summary,
   timeline,
 } from './data-widgets.ts';
+import { directions } from './directions.ts';
 import {
   addHtml,
   layerViewId,
@@ -468,20 +470,7 @@ export const widgetConverters: Record<string, WidgetConverter> = {
   AddData: simple('widgets/common/add-data/'),
   Analysis: analysis,
   AttributeTable: attributeTable,
-  BasemapGallery: (config, label, { app }) => {
-    if (list(obj(config.basemapGallery).basemaps).length > 0)
-      app.report.warn(
-        'widget',
-        label,
-        'Its own list of basemaps was replaced by the basemaps of the organization.',
-      );
-    return app.addWidget({
-      uri: 'widgets/arcgis/basemap-gallery/',
-      label,
-      config: { basemapsType: 'ORGANIZATION', customBasemaps: [] },
-      ...useMap,
-    });
-  },
+  BasemapGallery: basemapGallery,
   BatchAttributeEditor: edit,
   Bookmark: bookmark,
   Chart: chart,
@@ -503,11 +492,7 @@ export const widgetConverters: Record<string, WidgetConverter> = {
     widgetStyle: 'CLASSIC',
   }),
   CoordinateConversion: coordinateConversion,
-  Directions: simple(
-    'widgets/arcgis/directions/',
-    {},
-    'Choose its route and geocoding services in the settings.',
-  ),
+  Directions: directions,
   Draw: simple('widgets/arcgis/draw/', {
     arrangement: 'Panel',
     drawMode: 'continuous',

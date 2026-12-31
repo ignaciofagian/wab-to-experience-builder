@@ -1,5 +1,6 @@
 import { ArcGisRequestError, type ArcGisClient } from '../arcgis/client.ts';
-import { list, obj } from '../json.ts';
+import { portalJson } from '../input.ts';
+import { list, obj, text } from '../json.ts';
 import type { MigrationReport } from '../report.ts';
 import type {
   DataSourceRef,
@@ -105,6 +106,13 @@ export class AppBuilder {
     );
   }
 
+  /** Reads a document of the portal of the app, given its address below `/sharing/rest`; undefined when it cannot. */
+  async readPortal<T>(resource: string): Promise<T | undefined> {
+    const portalUrl = text(this.dataSources[MAP_DATA_SOURCE_ID]?.portalUrl);
+    if (!portalUrl) return undefined;
+    return portalJson<T>(this.client, portalUrl, resource).catch(() => undefined);
+  }
+
   /** Data source paths of the layers of the web map. */
   layerPaths(): string[] {
     return [...this.mapLayers.values()].map(({ path }) => path);
@@ -175,7 +183,7 @@ export class AppBuilder {
   }
 
   /** Registers a service once and returns its id. */
-  addUtility(type: 'GEOCODING' | 'PRINTING' | 'GPTask', url: string, label: string): string {
+  addUtility(type: 'GEOCODING' | 'PRINTING' | 'ROUTING' | 'GPTask', url: string, label: string): string {
     const known = Object.entries(this.utilities).find(([, utility]) => utility.url === url);
     if (known) return known[0];
     const id = this.nextId('utility');
@@ -183,7 +191,7 @@ export class AppBuilder {
       this.utilities[id] = { id, type, label, url, source: 'custom' };
       return id;
     }
-    const name = type === 'GEOCODING' ? 'geocode' : 'printTask';
+    const name = { GEOCODING: 'geocode', PRINTING: 'printTask', ROUTING: 'route' }[type];
     this.utilities[id] = { id, type, name, label, url, source: 'url' };
     return id;
   }

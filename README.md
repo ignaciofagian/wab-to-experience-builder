@@ -82,7 +82,9 @@ These steps have not been tested yet; converted apps have only been opened in th
 | Analysis                                                                                 | Analysis, with the same tools                      |
 | Time Slider, Coordinate Conversion                                                       | Timeline, Coordinate Conversion                    |
 | Bookmark, Swipe, Measurement, Share                                                      | The widget of the same name, with its settings     |
-| Add Data, Attribute Table, Basemap Gallery, Coordinate, Directions, Draw, Legend, Select | The equivalent widget, with default settings       |
+| Basemap Gallery, with its own basemaps                                                   | Basemap Gallery                                    |
+| Directions, with its services, units and barriers                                        | Directions                                         |
+| Add Data, Attribute Table, Coordinate, Draw, Legend, Select                              | The equivalent widget, with default settings       |
 
 ### Themes
 

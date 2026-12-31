@@ -1,0 +1,108 @@
+/** The parts of Web AppBuilder, web map and Experience Builder documents this tool reads or writes. */
+
+export type Json = Record<string, unknown>;
+
+export interface WabWidget {
+  id?: string;
+  uri?: string;
+  name?: string;
+  label?: string;
+  visible?: boolean;
+  openAtStart?: boolean;
+  /** Settings, or the path of the file that holds them (Developer Edition). */
+  config?: Json | string;
+}
+
+export interface WabWidgetSet {
+  widgets?: WabWidget[];
+  groups?: Array<{ label?: string; widgets?: WabWidget[] }>;
+}
+
+export interface WabConfig {
+  title?: string;
+  subtitle?: string;
+  logo?: string;
+  portalUrl?: string;
+  links?: Array<{ label?: string; url?: string }>;
+  theme?: { name?: string; styles?: string[]; customStyles?: { mainBackgroundColor?: string } };
+  map?: { itemId?: string; portalUrl?: string; '3D'?: boolean; mapOptions?: { extent?: Extent } };
+  widgetOnScreen?: WabWidgetSet;
+  widgetPool?: WabWidgetSet;
+}
+
+export interface Extent {
+  xmin: number;
+  ymin: number;
+  xmax: number;
+  ymax: number;
+  spatialReference?: { wkid?: number; latestWkid?: number };
+}
+
+export interface WebMapLayer {
+  id?: string;
+  title?: string;
+  url?: string;
+  layers?: WebMapLayer[];
+}
+
+export interface WebMap {
+  operationalLayers?: WebMapLayer[];
+  tables?: WebMapLayer[];
+}
+
+export interface DataSourceRef {
+  dataSourceId: string;
+  mainDataSourceId: string;
+  rootDataSourceId?: string;
+  fields?: string[];
+}
+
+export interface ExbWidget {
+  id: string;
+  uri: string;
+  version: string;
+  label: string;
+  config: Json;
+  useMapWidgetIds?: string[];
+  useDataSources?: DataSourceRef[];
+  outputDataSources?: string[];
+  useUtilities?: Array<{ utilityId: string }>;
+  layouts?: Record<string, { LARGE: string }>;
+  style?: Json;
+}
+
+export interface LayoutItem {
+  type: 'WIDGET';
+  widgetId: string;
+  bbox: Partial<Record<'left' | 'right' | 'top' | 'bottom' | 'width' | 'height', string>>;
+  setting?: Json;
+}
+
+export interface ExbLayout {
+  type: 'FIXED';
+  label?: string;
+  content: Record<string, LayoutItem>;
+  order: string[];
+}
+
+export interface ExbConfig {
+  exbVersion: string;
+  mainSizeMode: 'LARGE';
+  theme: string;
+  template: string;
+  customTheme?: Json;
+  header?: Json;
+  pages: Record<string, Json>;
+  pageStructure: Array<Record<string, unknown[]>>;
+  layouts: Record<string, ExbLayout>;
+  widgets: Record<string, ExbWidget>;
+  dialogs: Record<string, Json>;
+  dataSources: Record<string, Json>;
+  utilities: Record<string, Json>;
+  views: Json;
+  sections: Json;
+  messageConfigs: Json;
+  widgetsManifest: Json;
+  forBuilderAttributes: Json;
+  attributes: Json;
+}

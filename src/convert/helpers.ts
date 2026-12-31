@@ -32,6 +32,16 @@ export const escapeHtml = (value: string): string =>
     (char) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[char] ?? char,
   );
 
+/** Titles may carry HTML, which is dropped along with the entities it needs. */
+export function plainText(value: string | undefined): string {
+  const entities: Record<string, string> = { amp: '&', lt: '<', gt: '>', quot: '"', nbsp: ' ', '#39': "'" };
+  return (value ?? '')
+    .replace(/<[^>]*>/g, ' ')
+    .replace(/&(#39|\w+);/g, (entity, name: string) => entities[name] ?? entity)
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
 const shorten = (value: string): string => (value.length > 120 ? `${value.slice(0, 120)}…` : value);
 
 /** Adds a text widget with the HTML of the original app. */

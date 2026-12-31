@@ -15,7 +15,7 @@ import {
 } from './convert/arrangement.ts';
 import { hexOf, themeColor, themeDesign } from './convert/themes.ts';
 import { linkAddress } from './convert/html.ts';
-import { addHtml, addImage, escapeHtml, type WidgetContext } from './convert/helpers.ts';
+import { addHtml, addImage, escapeHtml, plainText, type WidgetContext } from './convert/helpers.ts';
 import { MANUAL_REPLACEMENTS, widgetConverters, widgetName } from './convert/widgets.ts';
 import { cleanApp } from './clean.ts';
 import { text } from './json.ts';
@@ -40,16 +40,6 @@ const MAP_TOOLS: Record<string, string> = {
   Scalebar: 'canScaleBar',
   ZoomSlider: 'canZoom',
 };
-
-/** Titles may carry HTML, which is dropped along with the entities it needs. */
-export function plainText(value: string | undefined): string {
-  const entities: Record<string, string> = { amp: '&', lt: '<', gt: '>', quot: '"', nbsp: ' ', '#39': "'" };
-  return (value ?? '')
-    .replace(/<[^>]*>/g, ' ')
-    .replace(/&(#39|\w+);/g, (entity, name: string) => entities[name] ?? entity)
-    .replace(/\s+/g, ' ')
-    .trim();
-}
 
 /** Relative luminance of a `#rrggbb` color. */
 function luminance(color: string): number | undefined {

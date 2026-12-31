@@ -1,17 +1,9 @@
 import type { Extent, Json, WabWidget } from '../types.ts';
 import { MAP_DATA_SOURCE_ID, type AppBuilder } from './app-builder.ts';
 import { basemapGallery } from './basemaps.ts';
-import {
-  chart,
-  coordinateConversion,
-  edit,
-  groupFilter,
-  infoSummary,
-  nearMe,
-  summary,
-  timeline,
-} from './data-widgets.ts';
+import { chart, coordinateConversion, groupFilter, infoSummary, summary, timeline } from './data-widgets.ts';
 import { directions } from './directions.ts';
+import { batchEdit, edit } from './edit.ts';
 import { convertExpression, type WabExpression } from './expression.ts';
 import {
   addHtml,
@@ -24,6 +16,7 @@ import {
   type WidgetConverter,
 } from './helpers.ts';
 import { infographic } from './infographic.ts';
+import { nearMeConverters } from './near-me.ts';
 import { convertSearch } from './search.ts';
 
 export function widgetName(widget: WabWidget): string {
@@ -562,7 +555,7 @@ export const widgetConverters: Record<string, WidgetConverter> = {
   AddData: simple('widgets/common/add-data/'),
   AttributeTable: attributeTable,
   BasemapGallery: basemapGallery,
-  BatchAttributeEditor: edit,
+  BatchAttributeEditor: batchEdit,
   Bookmark: bookmark,
   Chart: chart,
   Coordinate: simple('widgets/arcgis/coordinates/', {
@@ -645,10 +638,8 @@ export const widgetConverters: Record<string, WidgetConverter> = {
     });
   },
   Measurement: measurement,
-  NearMe: nearMe,
   Print: print,
   Query: query,
-  Screening: nearMe,
   Search: (config, label, { app }) => convertSearch(config, label, app),
   Select: simple('widgets/common/select/', {
     useMap: true,
@@ -663,11 +654,11 @@ export const widgetConverters: Record<string, WidgetConverter> = {
     },
   }),
   Share: share,
-  SituationAwareness: nearMe,
   SmartEditor: edit,
   Summary: summary,
   Swipe: swipe,
   TimeSlider: timeline,
+  ...nearMeConverters(filter),
 };
 
 /** What to use by hand for widgets that are not converted. */
@@ -675,12 +666,9 @@ export const MANUAL_REPLACEMENTS: Record<string, string> = {
   Analysis: 'Analysis widget',
   BusinessAnalyst: 'Business Analyst widget',
   DistanceAndDirection: 'Draw widget, with its measurements',
-  DistrictLookup: 'Near Me widget',
   ElevationProfile: 'Elevation Profile widget',
-  GeoLookup: 'Near Me widget',
+  GeoLookup: 'Analysis widget, to join the areas to points loaded with the Add Data widget',
   Geoprocessing: 'Analysis widget with a custom tool',
-  IncidentAnalysis: 'Near Me widget',
-  PublicNotification: 'Near Me widget, which exports its results to CSV',
   RelatedTableCharts: 'Chart widget',
   ReviewerDashboard: 'Chart widget',
   Survey123: 'Survey widget',

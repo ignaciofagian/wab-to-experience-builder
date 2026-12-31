@@ -1,6 +1,6 @@
 import type { ArcGisClient } from '../arcgis/client.ts';
 import { portalJson } from '../input.ts';
-import { list, text } from '../json.ts';
+import { list, obj, text } from '../json.ts';
 import type { MigrationReport } from '../report.ts';
 import type {
   DataSourceRef,
@@ -61,6 +61,9 @@ export class AppBuilder {
   readonly sections: ExbConfig['sections'] = {};
   readonly views: ExbConfig['views'] = {};
 
+  /** Whether the web map offers directions. */
+  readonly routing: boolean;
+
   private readonly client: ArcGisClient;
   /** Without the web map, layers are taken to be where the app says. */
   private readonly trustsIds: boolean;
@@ -78,6 +81,8 @@ export class AppBuilder {
     this.client = client;
     this.report = report;
     this.trustsIds = webMap === undefined;
+    const viewing = obj(obj(webMap?.applicationProperties).viewing);
+    this.routing = obj(viewing.routing).enabled === true;
     this.indexLayers(webMap?.operationalLayers, MAP_DATA_SOURCE_ID);
     this.indexLayers(webMap?.tables, MAP_DATA_SOURCE_ID);
   }
@@ -109,7 +114,14 @@ export class AppBuilder {
 
   /** Notes the current content; the function returned takes away what was added since. */
   checkpoint(): () => void {
-    const parts = [this.widgets, this.layouts, this.utilities, this.views, this.sections] as Json[];
+    const parts = [
+      this.widgets,
+      this.layouts,
+      this.utilities,
+      this.views,
+      this.sections,
+      this.messageConfigs,
+    ] as Json[];
     const known = parts.map((part) => new Set(Object.keys(part)));
     const sources = structuredClone(this.dataSources);
     const rules = structuredClone([...this.extentRules]);
@@ -166,6 +178,20 @@ export class AppBuilder {
     const name = { GEOCODING: 'geocode', PRINTING: 'printTask', ROUTING: 'route' }[type];
     this.utilities[id] = { id, type, name, label, url, source: 'url' };
     return id;
+  }
+
+  /** Makes a widget act when another one says that something happened. */
+  addMessage(from: string, messageType: string, to: string, actionName: string): void {
+    const id = this.nextId('messageConfig');
+    const action = {
+      actionId: `${to}-${actionName}-1`,
+      widgetId: to,
+      messageWidgetId: from,
+      actionName,
+      description: null,
+      version: EXB_VERSION,
+    };
+    this.messageConfigs[id] = { id, widgetId: from, messageType, actions: [action] };
   }
 
   /** Reads the layers named in the settings of a widget at once, so that it does not wait for each one. */
@@ -236,6 +262,16 @@ export class AppBuilder {
     return [...this.mapLayers].flatMap(([id, { layer }]) =>
       /\/FeatureServer\/\d+\/?$/i.test(layer.url ?? '') ? [id] : [],
     );
+  }
+
+  layerByTitle(title: string): string | undefined {
+    return [...this.mapLayers].find(([, { layer }]) => layer.title === title)?.[0];
+  }
+
+  /** The author of the web map turned off the editing of the layer. */
+  editingOff(layerId: string): boolean {
+    const allowed = this.mapLayers.get(layerId)?.layer.capabilities;
+    return typeof allowed === 'string' && allowed !== '' && !/Editing|Create|Update|Delete/i.test(allowed);
   }
 
   layerTitle(layerId: string): string | undefined {
@@ -371,7 +407,7 @@ export class AppBuilder {
       });
     }
     if (actions.length === 0) return;
-    const id = 'messageConfig_1';
+    const id = this.nextId('messageConfig');
     this.messageConfigs[id] = { id, widgetId: MAP_WIDGET_ID, messageType: 'EXTENT_CHANGE', actions };
   }
 

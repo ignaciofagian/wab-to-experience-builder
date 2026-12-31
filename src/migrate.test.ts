@@ -655,7 +655,7 @@ describe('migrate', () => {
             ],
           },
         }),
-        widget('Screening', {
+        widget('SituationAwareness', {
           config: {
             tabs: [
               { type: 'proximity', layers: 'roads' },

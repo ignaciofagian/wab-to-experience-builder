@@ -5,6 +5,7 @@ import type {
   ExbConfig,
   ExbLayout,
   ExbWidget,
+  Json,
   LayoutItem,
   WebMap,
   WebMapLayer,
@@ -57,6 +58,11 @@ export class AppBuilder {
   addWidget(widget: WidgetInput, id = this.nextId('widget')): string {
     this.widgets[id] = { ...widget, id, version: EXB_VERSION };
     return id;
+  }
+
+  addStyle(id: string, style: Json): void {
+    const widget = this.widgets[id];
+    if (widget) widget.style = { ...widget.style, ...style };
   }
 
   addLayout(items: readonly LayoutItem[], label?: string): string {

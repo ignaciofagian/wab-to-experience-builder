@@ -4,7 +4,7 @@ import { convertExpression, convertOperator } from './convert/expression.ts';
 import type { ResolvedInput } from './input.ts';
 import { describeInput } from './input.ts';
 import { migrate, plainText, readableOn } from './migrate.ts';
-import type { ExbConfig, ExbWidget, Json, WabConfig, WabWidget } from './types.ts';
+import type { ExbConfig, ExbWidget, Json, WabConfig, WabPosition, WabWidget } from './types.ts';
 
 const PARCELS = 'https://example.com/arcgis/rest/services/Parcels/MapServer';
 const responses: Record<string, unknown> = {
@@ -207,6 +207,77 @@ describe('migrate', () => {
       scope: 'widget',
       subject: 'Around me',
       message: 'The NearMe widget is not converted. Add it by hand: Near Me widget.',
+    });
+  });
+
+  describe('themes', () => {
+    const onScreen = (name: string, position: WabPosition): WabWidget => ({
+      name,
+      uri: `widgets/${name}/Widget`,
+      position,
+    });
+    const legend = pool('Legend', {});
+
+    it('opens the panels of Foldable at the right, with the color of its style', async () => {
+      const theme = { name: 'FoldableTheme', styles: ['yellow'] };
+      const { config } = await migrate(input({ theme, ...legend }), client);
+      expect(config.header).toMatchObject({ backgroundColor: '#d07d0e', height: { LARGE: '40px' } });
+      const { id } = byUri(config, 'controller');
+      expect(config.controllerPanels[id]).toMatchObject({
+        position: 'TOP_RIGHT',
+        width: '360px',
+        top: '45px',
+        heightMode: 'STRETCH',
+      });
+    });
+
+    it('puts the buttons of Tab in a bar at the left, beside the map', async () => {
+      const { config } = await migrate(input({ theme: { name: 'TabTheme' }, ...legend }), client);
+      const body = config.layouts[(config.pages.page_0?.layout as { LARGE: string }).LARGE];
+      const [map, bar] = Object.values(body?.content ?? {});
+      expect(map?.bbox.left).toBe('55px');
+      expect(bar?.bbox.width).toBe('55px');
+      expect(byUri(config, 'controller').config.behavior).toMatchObject({ vertical: true });
+    });
+
+    it('keeps evenly spaced buttons of the map in one row, where they were', async () => {
+      const widgets = [55, 105, 155, 400].map((left) => onScreen('Legend', { left, top: 45 }));
+      const { config } = await migrate(input({ widgetOnScreen: { widgets } }), client);
+      const layoutId = config.widgets.widget_1?.layouts?.MapFixedLayout?.LARGE ?? '';
+      const places = Object.values(config.layouts[layoutId]?.content ?? {}).map(({ bbox }) => bbox);
+      expect(places).toMatchObject([
+        { left: '55px', top: '45px', width: '150px' },
+        { left: '400px', top: '45px' },
+      ]);
+    });
+
+    it('rebuilds the grid of Dashboard and gives the space of empty cells to the others', async () => {
+      const content = [
+        {
+          type: 'row',
+          content: [
+            { type: 'stack', id: 'one', width: 25 },
+            { type: 'stack', id: 'map', width: 50 },
+            { type: 'stack', id: 'lost', width: 25 },
+          ],
+        },
+      ];
+      const groups = [
+        { id: 'one', widgets: [onScreen('Legend', {})] },
+        { id: 'lost', widgets: [onScreen('Infographic', {})] },
+      ];
+      const app = {
+        theme: { name: 'DashboardTheme' },
+        widgetOnScreen: { groups },
+        layoutDefinition: { layout: { config: { content } } },
+        ...legend,
+      };
+      const { config, report } = await migrate(input(app), client);
+      expect(brokenReferences(config)).toEqual([]);
+      const body = config.layouts[(config.pages.page_0?.layout as { LARGE: string }).LARGE];
+      expect(body?.content['0']?.bbox).toMatchObject({ left: '33.33%', width: 'calc(66.67% - 4px)' });
+      expect(config.widgets).not.toHaveProperty('controller');
+      expect(report.issues.map(({ subject }) => subject)).toContain('Widget pool');
     });
   });
 

@@ -37,7 +37,7 @@ Two files are written to `out/<app title>/`:
 3. Replace `resources/config/config.json` in that folder with the converted file.
 4. Open the app again, review it and save it.
 
-The file uses the format of Experience Builder 1.22, so it needs that version or a later one.
+These steps have not been tested yet; converted apps have only been opened in the Experience Builder viewer. The file uses the format of Experience Builder 1.22, so it needs that version or a later one.
 
 ## What is converted
 
@@ -56,11 +56,27 @@ The file uses the format of Experience Builder 1.22, so it needs that version or
 | Bookmark, Swipe, Measurement, Share                                                      | The widget of the same name, with its settings |
 | Add Data, Attribute Table, Basemap Gallery, Coordinate, Directions, Draw, Legend, Select | The equivalent widget, with default settings   |
 
+### Themes
+
+The new app keeps the layout and the colors of its theme:
+
+| Theme                 | What is kept                                                                 |
+| --------------------- | ---------------------------------------------------------------------------- |
+| Foldable, Jewelry Box | Header with its buttons, panel at the right, buttons and search over the map |
+| Plateau               | The same, with the white header                                              |
+| Tab                   | Side bar, panel beside it, header and footer                                 |
+| Launchpad             | Rounded header over the map and round buttons at the bottom                  |
+| Dashboard             | Header and the grid of widgets around the map                                |
+| Dart                  | Dark bar with the title and the buttons                                      |
+| Box                   | Colored box with the title and the buttons, in its corner                    |
+| Billboard, Pocket     | Buttons and search over the map                                              |
+
 Not converted yet: Analysis, Chart, Edit, Geoprocessing, Group Filter, Infographic, Info Summary, Near Me, Screening, Smart Editor, Summary, Time Slider and custom widgets. The report names each one and the widget that can replace it.
 
 Also different:
 
-- Panels keep their widgets but not their exact position. Foldable is the closest theme; the others are approximated.
+- Buttons are drawn by the widget controller, so their icons and animations are those of Experience Builder. Images chosen by the author are kept.
+- In the Dashboard theme, widgets that shared a cell as tabs are shown one below the other. Cells whose widgets are not converted give their space to the others.
 - Only the large screen layout is written. Experience Builder derives the others from it.
 - Filters by relative dates ("in the last 30 days") and spatial filters of queries have to be set again.
 - Apps with a 3D web scene are not supported.

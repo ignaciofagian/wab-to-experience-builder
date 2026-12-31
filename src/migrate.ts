@@ -1,6 +1,19 @@
 import type { ArcGisClient } from './arcgis/client.ts';
 import { AppBuilder, EXB_VERSION, MAP_DATA_SOURCE_ID, MAP_WIDGET_ID } from './convert/app-builder.ts';
 import {
+  addController,
+  background,
+  buttonRows,
+  fill,
+  gridCells,
+  mapToolPlacement,
+  pin,
+  place,
+  type ControllerOptions,
+  type MapButton,
+} from './convert/arrangement.ts';
+import { themeColor, themeDesign } from './convert/themes.ts';
+import {
   addHtml,
   MANUAL_REPLACEMENTS,
   widgetConverters,
@@ -9,7 +22,7 @@ import {
 } from './convert/widgets.ts';
 import type { ResolvedInput } from './input.ts';
 import { MigrationReport } from './report.ts';
-import type { ExbConfig, Json, LayoutItem, WabConfig, WabWidget } from './types.ts';
+import type { ExbConfig, Json, ExbWidget, LayoutItem, WabConfig, WabPosition, WabWidget } from './types.ts';
 
 export interface MigrationResult {
   title: string;
@@ -28,26 +41,6 @@ const MAP_TOOLS: Record<string, string> = {
   ZoomSlider: 'canZoom',
 };
 
-/** Header colors of the named theme styles; apps with their own color store it in the theme. */
-const STYLE_COLORS: Record<string, string> = {
-  black: '#000000',
-  blue: '#0a7ac4',
-  cyan: '#00a5b5',
-  'dark-blue': '#1f3a5f',
-  'dark-green': '#2f5d3a',
-  green: '#3c8d40',
-  purple: '#6b4b9a',
-  red: '#c0392b',
-  yellow: '#d99c00',
-};
-const DEFAULT_COLOR = '#485566';
-
-const HEADER_HEIGHT = 48;
-/** Themes that float their controls over the map instead of showing a header. */
-const HEADERLESS_THEMES = new Set(['BillboardTheme', 'BoxTheme', 'DartTheme', 'PocketTheme']);
-/** Themes whose controls sit at the bottom of the map. */
-const BOTTOM_THEMES = new Set(['BillboardTheme', 'BoxTheme', 'DartTheme', 'LaunchpadTheme']);
-
 const escapeHtml = (value: string): string =>
   value.replace(
     /[&<>"]/g,
@@ -64,15 +57,36 @@ export function plainText(value: string | undefined): string {
     .trim();
 }
 
-/** Black or white, whichever reads better on a `#rrggbb` color. */
-export function readableOn(color: string): string {
+/** Relative luminance of a `#rrggbb` color. */
+function luminance(color: string): number | undefined {
   const match = /^#?([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i.exec(color);
-  if (!match) return '#ffffff';
+  if (!match) return undefined;
   const [red = 0, green = 0, blue = 0] = match.slice(1).map((part) => {
     const channel = parseInt(part, 16) / 255;
     return channel <= 0.04045 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4;
   });
-  return 0.2126 * red + 0.7152 * green + 0.0722 * blue > 0.4 ? '#000000' : '#ffffff';
+  return 0.2126 * red + 0.7152 * green + 0.0722 * blue;
+}
+
+/** Black or white, whichever reads better on a `#rrggbb` color. */
+export function readableOn(color: string): string {
+  return (luminance(color) ?? 0) > 0.4 ? '#000000' : '#ffffff';
+}
+
+/** Whether text of one color would disappear on a background of the other. */
+function blends(color: string, background: string): boolean {
+  const [one, other] = [luminance(color), luminance(background)];
+  if (one === undefined || other === undefined) return false;
+  return (Math.max(one, other) + 0.05) / (Math.min(one, other) + 0.05) < 1.6;
+}
+
+/** Mixes two `#rrggbb` colors; `amount` is the share of the second one. */
+function mix(color: string, other: string, amount: number): string {
+  const parts = (value: string): number[] => [1, 3, 5].map((at) => parseInt(value.slice(at, at + 2), 16));
+  if (!/^#[0-9a-f]{6}$/i.test(color)) return color;
+  const target = parts(other);
+  const mixed = parts(color).map((part, index) => part * (1 - amount) + (target[index] ?? 0) * amount);
+  return `#${mixed.map((part) => Math.round(part).toString(16).padStart(2, '0')).join('')}`;
 }
 
 function withOpacity(color: string, opacity: number): string {
@@ -81,23 +95,7 @@ function withOpacity(color: string, opacity: number): string {
   return `${color}${alpha.toString(16).padStart(2, '0')}`;
 }
 
-function appColor(app: WabConfig): string {
-  return (
-    app.theme?.customStyles?.mainBackgroundColor ||
-    STYLE_COLORS[app.theme?.styles?.[0] ?? ''] ||
-    DEFAULT_COLOR
-  );
-}
-
-const place = (widgetId: string, bbox: LayoutItem['bbox'], auto: Json): LayoutItem => ({
-  type: 'WIDGET',
-  widgetId,
-  bbox,
-  setting: { autoProps: auto, vCenter: false, hCenter: false },
-});
-const FILL = { left: false, right: false, top: false, bottom: false, width: 'STRETCH', height: 'STRETCH' };
 const TOP_LEFT = { left: false, right: true, top: false, bottom: true };
-const TOP_RIGHT = { left: true, right: false, top: false, bottom: true };
 
 /** Writes an Experience Builder app equivalent to a Web AppBuilder app. */
 export async function migrate(input: ResolvedInput, client: ArcGisClient): Promise<MigrationResult> {
@@ -139,10 +137,19 @@ export async function migrate(input: ResolvedInput, client: ArcGisClient): Promi
   // The map takes the first widget id, which other widgets refer to.
   app.addWidget({ uri: 'widgets/arcgis/arcgis-map/', label: 'Map', config: {} }, app.nextId('widget'));
 
+  const design = themeDesign(source);
+  const color = themeColor(source);
   const tools: Record<string, boolean> = {};
+  const toolPlaces: Array<{ name: string; position: WabPosition }> = [];
   const onMap: LayoutItem[] = [];
+  const mapButtons: MapButton[] = [];
   const buttons: string[] = [];
   const openAtStart: string[] = [];
+  let tableId: string | undefined;
+  let tableIsOpen = false;
+  let headerSearch: string | undefined;
+  // The floating header moves aside to leave room for the tools of the map.
+  const shift = design.header === 'floating' ? 45 : 0;
 
   const convert = async (widget: WabWidget): Promise<string | undefined> => {
     const name = widgetName(widget);
@@ -156,23 +163,39 @@ export async function migrate(input: ResolvedInput, client: ArcGisClient): Promi
     }
     const config = widget.config && typeof widget.config === 'object' ? widget.config : {};
     try {
-      return await converter(config, label, context);
+      const id = await converter(config, label, context);
+      const icon = id && ownIcon(widget.icon, context);
+      if (id && icon) app.widgets[id] = { ...app.widgets[id], icon } as ExbWidget;
+      return id;
     } catch (error) {
       report.unsupported('widget', label, `Conversion failed: ${(error as Error).message}`);
       return undefined;
     }
   };
-  const addButton = async (widget: WabWidget): Promise<void> => {
+  const addTool = (widget: WabWidget): boolean => {
     const tool = MAP_TOOLS[widgetName(widget)];
-    if (tool) {
-      tools[tool] = true;
-      return;
-    }
+    if (!tool) return false;
+    // These two have a place of their own in the Map widget.
+    if (!tools[tool] && !['canScaleBar', 'canOverviewMap'].includes(tool))
+      toolPlaces.push({ name: tool.replace(/^can/, ''), position: widget.position ?? {} });
+    tools[tool] = true;
+    return true;
+  };
+  const addButton = async (widget: WabWidget): Promise<void> => {
+    if (addTool(widget)) return;
     const id = await convert(widget);
     if (!id) return;
     buttons.push(id);
     if (widget.openAtStart) openAtStart.push(id);
   };
+
+  const themeWidget = (suffix: string): WabWidget | undefined =>
+    source.widgetOnScreen?.widgets?.find(
+      ({ uri }) => uri?.startsWith('themes/') && uri.endsWith(`${suffix}/Widget`),
+    );
+  const headerWidget = themeWidget('Header') ?? themeWidget('HeaderController');
+  const hasHeader = design.header !== 'none' && headerWidget?.visible !== false;
+  const headerHeight = headerWidget?.position?.height ?? design.headerHeight;
 
   for (const widget of source.widgetOnScreen?.widgets ?? []) {
     const name = widgetName(widget);
@@ -180,43 +203,258 @@ export async function migrate(input: ResolvedInput, client: ArcGisClient): Promi
     if (!widget.uri || widget.visible === false || widget.uri.startsWith('themes/')) continue;
     if (name === 'Splash') {
       addSplash(widget, context);
-    } else if (name === 'Search') {
-      const id = await convert(widget);
-      if (id) onMap.push(place(id, { left: '60px', top: '15px', width: '300px', height: '32px' }, TOP_LEFT));
+      continue;
+    }
+    if (addTool(widget)) continue;
+    const id = await convert(widget);
+    if (!id) continue;
+    const position = widget.position ?? {};
+    const isPlaced = [position.left, position.right].some((value) => value !== undefined);
+    if (name === 'Search') {
+      const inHeader = position.relativeTo === 'browser' && Number(position.top) < 10;
+      if (inHeader && hasHeader && design.header === 'bar') headerSearch = id;
+      else {
+        const spans = position.left !== undefined && position.right !== undefined;
+        // Launchpad shows the search inside its header.
+        const place = shift && spans ? { left: 350, top: 24 } : isPlaced ? position : { left: 55, top: 5 };
+        const moved =
+          shift && typeof place.left === 'number' ? { ...place, left: place.left + shift } : place;
+        onMap.push(pin(id, moved, position.width ?? 280, 32));
+      }
     } else if (name === 'Coordinate') {
-      const id = await convert(widget);
-      const auto = { left: false, right: true, top: true, bottom: false };
-      if (id) onMap.push(place(id, { left: '15px', bottom: '64px', width: '320px', height: '32px' }, auto));
+      const { bottom } = position;
+      // The scale bar of the Map widget sits lower than the original one.
+      const lifted = typeof bottom === 'number' && bottom < 58 ? { ...position, bottom: 58 } : position;
+      onMap.push(pin(id, isPlaced ? lifted : { left: 7, bottom: 58 }, 320, 32));
+    } else if (name === 'AttributeTable') {
+      tableId = id;
+      tableIsOpen = widget.openAtStart === true;
+    } else if (isPlaced) {
+      mapButtons.push({ id, position, open: widget.openAtStart === true });
     } else {
-      await addButton(widget);
+      buttons.push(id);
+      if (widget.openAtStart) openAtStart.push(id);
     }
   }
-  for (const widget of source.widgetPool?.widgets ?? []) {
+  const showsPool = design.controller !== 'none';
+  if (!showsPool && source.widgetPool?.widgets?.some(({ visible }) => visible !== false))
+    report.info(
+      'app',
+      'Widget pool',
+      `The ${theme.replace(/Theme$/, '')} theme has no bar for these widgets, so they were not visible and are left out.`,
+    );
+  for (const widget of showsPool ? (source.widgetPool?.widgets ?? []) : []) {
     if (widget.visible !== false) await addButton(widget);
   }
-  for (const group of source.widgetPool?.groups ?? []) {
+  for (const group of showsPool ? (source.widgetPool?.groups ?? []) : []) {
     const widgets = (group.widgets ?? []).filter((widget) => widget.visible !== false);
     if (widgets.length > 1)
       report.warn('app', group.label || 'Widget group', 'The widgets of this group became separate buttons.');
     for (const widget of widgets) await addButton(widget);
   }
+  // The bar of this theme has these tools built in.
+  if (design.controller === 'dart')
+    for (const uri of ['ZoomSlider', 'HomeButton', 'MyLocation'])
+      addTool({ uri: `widgets/${uri}/Widget`, position: { left: 10, top: 10 } });
 
-  const color = appColor(source);
-  const hasHeader = !HEADERLESS_THEMES.has(theme);
-  const inHeader = hasHeader && !BOTTOM_THEMES.has(theme);
-  let controllerId: string | undefined;
+  const controllerPanels: ExbConfig['controllerPanels'] = {};
+  const iconColor = readableOn(color);
+  const panel = (position: string, width: number, extra: Json): Json => ({
+    position,
+    offsetX: 0,
+    offsetY: 0,
+    width: `${width}px`,
+    widthMode: 'CUSTOM',
+    heightMode: 'STRETCH',
+    ...extra,
+  });
+  const headerSpace = hasHeader && design.header === 'bar' ? headerHeight : 0;
+  const themed = (options: Partial<ControllerOptions>): ControllerOptions => ({
+    open: openAtStart,
+    button: design.mapButton,
+    step: design.mapButton,
+    icon: 20,
+    color,
+    iconColor,
+    activeColor: mix(color, '#000000', 0.3),
+    ...options,
+  });
+
+  let headerController: { id: string; width: number } | undefined;
+  const page: LayoutItem[] = [];
+  const mapInset = { left: '0px', right: '0px', top: '0px', bottom: '0px' };
+  const kind = design.controller === 'header' && !hasHeader ? 'launchpad' : design.controller;
   if (buttons.length > 0) {
-    controllerId = addController(app, buttons, openAtStart, inHeader);
-    if (!inHeader) {
-      const auto = { left: false, right: false, top: true, bottom: false };
-      onMap.push(place(controllerId, { left: '20%', right: '20%', bottom: '24px', height: '48px' }, auto));
+    const count = buttons.length;
+    if (kind === 'header') {
+      const button = design.whiteHeader ? 45 : 40;
+      const id = addController(
+        app,
+        controllerPanels,
+        buttons,
+        themed({
+          button: Math.min(headerHeight, button),
+          step: button,
+          icon: design.whiteHeader ? 20 : 24,
+          align: 'end',
+          panel: panel('TOP_RIGHT', 360, { offsetX: -5, top: `${headerSpace + 5}px`, bottom: '5px' }),
+        }),
+      );
+      headerController = { id, width: count * button };
+    } else if (kind === 'sidebar') {
+      const id = addController(
+        app,
+        controllerPanels,
+        buttons,
+        themed({
+          button: 44,
+          step: 46,
+          icon: 22,
+          vertical: true,
+          panel: panel('TOP_LEFT', 310, { offsetX: 55, top: `${headerSpace}px`, bottom: '24px' }),
+        }),
+      );
+      const auto = { left: false, right: true, top: false, bottom: false, height: 'STRETCH' };
+      const bbox = { left: '0px', top: '0px', bottom: '0px', width: '55px' };
+      page.push(place(id, bbox, auto));
+      app.addStyle(id, background(color));
+      mapInset.left = '55px';
+    } else if (kind === 'box') {
+      const { position = { right: 0, top: 0 } } = themeWidget('BoxController') ?? {};
+      const atBottom = position.top === undefined;
+      const heading = addHtml(
+        context,
+        'Title',
+        `<p><span style="color: ${iconColor}; font-size: 20px;">${escapeHtml(title)}</span></p>`,
+        { padding: { unit: 'px', number: [18, 20, 0, 20] } },
+      );
+      const id = addController(
+        app,
+        controllerPanels,
+        buttons,
+        themed({
+          button: 48,
+          step: 56,
+          icon: 24,
+          shape: 'circle',
+          align: 'center',
+          panel: panel(
+            'TOP_RIGHT',
+            340,
+            atBottom ? { top: '0px', bottom: '160px' } : { top: '160px', bottom: '0px' },
+          ),
+        }),
+      );
+      const edge = { right: 0, ...(atBottom ? { bottom: 0 } : { top: 0 }) };
+      onMap.push(pin(heading, edge, 340, 160));
+      app.addStyle(heading, background(color));
+      onMap.push(pin(id, { right: 10, ...(atBottom ? { bottom: 30 } : { top: 80 }) }, 320, 50));
+    } else if (kind === 'dart') {
+      const heading = addHtml(
+        context,
+        'Title',
+        `<p><span style="color: #ffffff; font-size: 28px;">${escapeHtml(title)}</span></p>`,
+      );
+      const id = addController(
+        app,
+        controllerPanels,
+        buttons,
+        themed({ button: 40, step: 48, shape: 'circle', sizes: sameSize(buttons, 320, 450) }),
+      );
+      const across = { left: false, right: false, top: true, bottom: false, width: 'STRETCH' };
+      const bar = { left: '0px', right: '0px', bottom: '36px', height: '100px' };
+      const style = { ...background('rgba(0,0,0,0.5)'), padding: { unit: 'px', number: [8, 10, 0, 10] } };
+      onMap.push(place(heading, bar, across));
+      app.addStyle(heading, style);
+      onMap.push(place(id, { left: '10px', right: '10px', bottom: '42px', height: '46px' }, across));
+    } else {
+      const button = 40;
+      const width = count * (button + 10);
+      const id = addController(
+        app,
+        controllerPanels,
+        buttons,
+        themed({
+          button,
+          step: button + 10,
+          icon: 24,
+          shape: 'circle',
+          align: 'center',
+          panel: panel('TOP_LEFT', 350, {
+            offsetX: 10,
+            offsetY: headerSpace + (design.header === 'floating' ? 120 : 10),
+            height: '480px',
+            heightMode: 'CUSTOM',
+          }),
+        }),
+      );
+      const auto = { left: false, right: true, top: true, bottom: false };
+      onMap.push(place(id, { bottom: '10px', width: `${width}px`, height: '44px' }, auto, true));
     }
   }
-  if (!['FoldableTheme', 'PlateauTheme'].includes(theme))
+
+  const mapButtonColor = withOpacity(design.mapButtonColor ?? color, design.mapButtonOpacity ?? 1);
+  for (const row of buttonRows(mapButtons)) {
+    const [first, second] = row;
+    if (!first) continue;
+    const isLeft = first.position.left !== undefined;
+    const offset = ({ position }: MapButton): number =>
+      Number((isLeft ? position.left : position.right) ?? 0);
+    const step = second ? Math.abs(offset(second) - offset(first)) : design.mapButton;
+    const ids = row.map(({ id }) => id);
+    const sizes = Object.fromEntries(
+      row.map(({ id, position }) => [id, { width: position.width ?? 400, height: position.height ?? 410 }]),
+    );
+    const id = addController(
+      app,
+      controllerPanels,
+      ids,
+      themed({
+        open: row.filter(({ open }) => open).map((button) => button.id),
+        shape: design.header === 'floating' ? 'circle' : 'rectangle',
+        color: mapButtonColor,
+        iconColor: readableOn(design.mapButtonColor ?? color),
+        activeColor: design.mapButtonColor ?? mix(color, '#000000', 0.3),
+        step,
+        several: true,
+        sizes,
+      }),
+    );
+    const { top, bottom } = first.position;
+    const edge = isLeft ? first : (row.at(-1) ?? first);
+    const position = {
+      ...(isLeft ? { left: offset(edge) } : { right: offset(edge) }),
+      ...(top === undefined ? { bottom: bottom ?? 10 } : { top }),
+    };
+    onMap.push(pin(id, position, row.length * step, design.mapButton + 4));
+  }
+  if (tableId) {
+    // The table opened from the bottom edge, as wide as the window.
+    const table = panel('BOTTOM_LEFT', 0, {
+      left: '0px',
+      right: '0px',
+      height: '300px',
+      widthMode: 'STRETCH',
+      heightMode: 'CUSTOM',
+    });
+    const open = tableIsOpen ? [tableId] : [];
+    const options = themed({ open, button: 32, step: 36, icon: 16, panel: table });
+    const id = addController(app, controllerPanels, [tableId], options);
+    const auto = { left: false, right: true, top: true, bottom: false };
+    const taken = buttons.length > 0 && ['launchpad', 'dart', 'box'].includes(kind);
+    if (taken) onMap.push(pin(id, { right: 20, bottom: kind === 'dart' ? 146 : 180 }, 36, 36));
+    else {
+      onMap.push(place(id, { bottom: '0px', width: '36px', height: '36px' }, auto, true));
+    }
+  }
+
+  const docked = await dockWidgets(source, convert, color, context);
+  const themeName = theme.replace(/Theme$/, '');
+  if (['Launchpad', 'Dart', 'Box'].includes(themeName))
     report.info(
       'app',
-      theme,
-      'The arrangement of this theme was approximated; review the position of the widgets.',
+      `${themeName} theme`,
+      'Its bar of buttons was rebuilt with a widget controller: position and colors are kept, animations are not.',
     );
 
   app.widgets[MAP_WIDGET_ID] = {
@@ -226,35 +464,60 @@ export async function migrate(input: ResolvedInput, client: ArcGisClient): Promi
     label: 'Map',
     config: {
       toolConfig: { canZoom: false, canHome: false, canSearch: false, canNavigation: false, ...tools },
+      layoutIndex: 'custom-layout',
+      customLayoutPlacement: mapToolPlacement(toolPlaces),
       ...mapState(source),
     },
     useDataSources: [{ dataSourceId: MAP_DATA_SOURCE_ID, mainDataSourceId: MAP_DATA_SOURCE_ID }],
-    layouts: { MapFixedLayout: { LARGE: app.addLayout(onMap, 'Map FixedLayout') } },
   };
 
+  if (hasHeader && design.header === 'floating')
+    onMap.unshift(...floatingHeader(source, title, shift, context));
+  // Layouts are read when the app opens, so the map takes its final content here.
+  app.widgets[MAP_WIDGET_ID].layouts = { MapFixedLayout: { LARGE: app.addLayout(onMap, 'Map FixedLayout') } };
   const bodyLayout = app.addLayout([
-    place(
-      MAP_WIDGET_ID,
-      { left: '0%', right: '0%', top: '0%', bottom: '0%', width: '100%', height: '100%' },
-      FILL,
-    ),
+    docked.map ? { ...docked.map, widgetId: MAP_WIDGET_ID } : fill(MAP_WIDGET_ID, mapInset),
+    ...docked.items,
+    ...page,
   ]);
-  const header = hasHeader
-    ? {
-        layout: { LARGE: addHeader(source, title, color, inHeader ? controllerId : undefined, context) },
-        height: { LARGE: `${HEADER_HEIGHT}px` },
-        backgroundColor: color,
-        textColor: readableOn(color),
-      }
-    : undefined;
+  const barColor = design.whiteHeader ? '#ffffff' : color;
+  const barText = source.titleColor || (design.whiteHeader ? color : readableOn(color));
+  const header =
+    hasHeader && design.header === 'bar'
+      ? {
+          layout: {
+            LARGE: addHeader(
+              source,
+              title,
+              barText,
+              barColor,
+              headerHeight,
+              headerController,
+              headerSearch,
+              context,
+            ),
+          },
+          height: { LARGE: `${headerHeight}px` },
+          backgroundColor: barColor,
+          textColor: barText,
+        }
+      : undefined;
+  const hasFooter = themeWidget('Footer') !== undefined && themeWidget('Footer')?.visible !== false;
 
   const config: ExbConfig = {
     exbVersion: EXB_VERSION,
     mainSizeMode: 'LARGE',
     theme: 'themes/default/',
     template: 'blank-fullscreen',
-    ...(/^#[0-9a-f]{6}$/i.test(color) ? { customTheme: { colors: { primary: color } } } : {}),
+    ...(/^#[0-9a-f]{6}$/i.test(color) && readableOn(color) === '#ffffff'
+      ? { customTheme: { colors: { primary: color } } }
+      : {}),
     ...(header ? { header } : {}),
+    ...(hasFooter
+      ? {
+          footer: { layout: { LARGE: app.addLayout([]) }, height: { LARGE: '24px' }, backgroundColor: color },
+        }
+      : {}),
     pages: {
       page_0: {
         id: 'page_0',
@@ -264,14 +527,15 @@ export async function migrate(input: ResolvedInput, client: ArcGisClient): Promi
         layout: { LARGE: bodyLayout },
         isDefault: true,
         isVisible: true,
-        header: hasHeader,
-        footer: false,
+        header: header !== undefined,
+        footer: hasFooter,
       },
     },
     pageStructure: [{ page_0: [] }],
     layouts: app.layouts,
     widgets: app.widgets,
     dialogs: app.dialogs,
+    controllerPanels,
     dataSources: app.dataSources,
     utilities: app.utilities,
     views: {},
@@ -296,104 +560,247 @@ function mapState(source: WabConfig): Json {
   };
 }
 
-function addController(
-  app: AppBuilder,
-  ids: readonly string[],
-  open: readonly string[],
-  end: boolean,
-): string {
-  const layout = app.addLayout(
-    ids.map((widgetId) => ({ type: 'WIDGET', widgetId, bbox: {} })),
-    'Controller layout',
-  );
-  return app.addWidget({
-    uri: 'widgets/common/controller/',
-    label: 'Widget Controller',
+const sameSize = (ids: readonly string[], width: number, height: number): ControllerOptions['sizes'] =>
+  Object.fromEntries(ids.map((id) => [id, { width, height }]));
+
+/** Images the author chose; the ones of Web AppBuilder have an equivalent in each new widget. */
+function ownIcon(icon: string | undefined, { assetUrl }: WidgetContext): Json | undefined {
+  if (!icon || !/^(https:|data:image)/i.test(icon)) return undefined;
+  return { svg: assetUrl(icon), properties: { filename: 'icon', originalName: 'icon', inlineSvg: false } };
+}
+
+/** Widgets that were always open beside the map: the grid of Dashboard and the docked panels. */
+async function dockWidgets(
+  source: WabConfig,
+  convert: (widget: WabWidget) => Promise<string | undefined>,
+  color: string,
+  context: WidgetContext,
+): Promise<{ map?: LayoutItem; items: LayoutItem[] }> {
+  const { app } = context;
+  const items: LayoutItem[] = [];
+  const cells = new Map<string, Array<{ id: string; label: string }>>();
+  const groups = (source.widgetOnScreen?.groups ?? []).filter(({ visible }) => visible !== false);
+  for (const group of groups) {
+    const widgets: Array<{ id: string; label: string }> = [];
+    for (const widget of group.widgets ?? []) {
+      const id = widget.visible === false ? undefined : await convert(widget);
+      if (id) widgets.push({ id, label: widget.label?.trim() || widgetName(widget) });
+    }
+    if (widgets.length > 0) cells.set(group.id ?? '', widgets);
+  }
+  if (cells.size === 0) return { items };
+  if (groups.some((group) => cells.has(group.id ?? '') && (group.widgets?.length ?? 0) > 1))
+    app.report.info(
+      'app',
+      'Docked widgets',
+      'Widgets that shared a cell as tabs are shown one below the other.',
+    );
+
+  const titleColor = readableOn(color);
+  const addCell = (
+    left: string,
+    top: string,
+    width: string,
+    height: string,
+    id: string,
+    label: string,
+  ): void => {
+    const title = addHtml(
+      context,
+      `${label} title`,
+      `<p><span style="color: ${titleColor}; font-size: 14px;">${escapeHtml(plainText(label))}</span></p>`,
+    );
+    const heading = { ...background(color), padding: { unit: 'px', number: [5, 8, 0, 8] } };
+    items.push(place(title, { left, top, width, height: '30px' }, TOP_LEFT));
+    app.addStyle(title, heading);
+    const body = { left, top: `calc(${top} + 30px)`, width, height: `calc(${height} - 30px)` };
+    items.push(place(id, body, TOP_LEFT));
+    app.addStyle(id, background('#ffffff'));
+  };
+
+  const grid = source.layoutDefinition?.layout?.config?.content;
+  if (grid) {
+    let map: LayoutItem | undefined;
+    const seen = new Set<string>();
+    for (const cell of gridCells(grid, new Set(['map', ...cells.keys()]))) {
+      if (seen.has(cell.id)) continue;
+      seen.add(cell.id);
+      const percent = (value: number): string => `${Math.round(value * 100) / 100}%`;
+      // Cells are separated by a small gap, as in the original grid.
+      const box = {
+        left: percent(cell.left),
+        top: percent(cell.top),
+        width: `calc(${percent(cell.width)} - 4px)`,
+        height: percent(cell.height),
+      };
+      if (cell.id === 'map') {
+        const mapBox = { ...box, height: `calc(${box.height} - 4px)` };
+        map = place('', mapBox, TOP_LEFT);
+        continue;
+      }
+      const widgets = cells.get(cell.id) ?? [];
+      widgets.forEach(({ id, label }, index) => {
+        const top = percent(cell.top + (cell.height * index) / widgets.length);
+        const height = `${percent(cell.height / widgets.length)} - 4px`;
+        addCell(box.left, top, box.width, height, id, label);
+      });
+    }
+    return { ...(map ? { map } : {}), items };
+  }
+
+  const [first] = groups.filter((group) => cells.has(group.id ?? ''));
+  const { left, width = 360 } = first?.panel?.position ?? {};
+  const all = [...cells.values()].flat();
+  const x = left === undefined ? `calc(100% - ${width}px)` : '0px';
+  all.forEach(({ id, label }, index) => {
+    addCell(x, `${(100 * index) / all.length}%`, `${width}px`, `${100 / all.length}%`, id, label);
+  });
+  return { map: fill('', left === undefined ? { right: `${width}px` } : { left: `${width}px` }), items };
+}
+
+/** Rough width of a text, to leave room for what comes after it. */
+const textWidth = (text: string, size: number): number => Math.ceil(text.length * size * 0.6);
+
+function addLogo(source: WabConfig, title: string, context: WidgetContext): string | undefined {
+  // `images/app-logo.png` is the logo every new app gets, not one the author chose.
+  if (!source.logo || source.logo === 'images/app-logo.png') return undefined;
+  const url = context.assetUrl(source.logo);
+  return context.app.addWidget({
+    uri: 'widgets/common/image/',
+    label: 'Logo',
     config: {
-      behavior: {
-        onlyOpenOne: true,
-        openStarts: open.slice(0, 1),
-        displayType: 'STACK',
-        vertical: false,
-        size: Object.fromEntries(ids.map((id) => [id, { width: 360, height: 480 }])),
-        arrangement: 'floating',
-        alignment: end ? 'end' : 'center',
+      functionConfig: {
+        altText: title,
+        toolTip: '',
+        linkParam: {},
+        scale: 'Fit',
+        imageFillMode: 'FIT',
+        imageParam: { url, originalUrl: url, imgSourceType: 'BY_URL' },
+        imageDisplayQualityMode: 'ORIGINAL',
       },
-      appearance: {
-        space: 4,
-        advanced: false,
-        card: {
-          showLabel: false,
-          labelGrowth: 10,
-          showTooltip: true,
-          avatar: { type: 'primary', size: 'default', shape: 'circle' },
-        },
-      },
+      styleConfig: {},
     },
-    layouts: { controller: { LARGE: layout } },
   });
 }
 
+/** Titles keep the font, size and color the author gave them. */
+function inlineHtml(value: string | undefined, fallback: string, background: string): string {
+  if (!value || !/<\w/.test(value)) return escapeHtml(fallback);
+  return value
+    .replace(/<\/?(div|p|br)\b[^>]*>/gi, '')
+    .replace(/\scolor="(#[0-9a-f]{6})"/gi, (own, color: string) => (blends(color, background) ? '' : own));
+}
+
+const headingHtml = (source: WabConfig, title: string, color: string, size: number, bar: string): string => {
+  const subtitle = plainText(source.subtitle);
+  return (
+    `<p><span style="color: ${color}; font-size: ${size}px;">${inlineHtml(source.title, title, bar)}</span>` +
+    (subtitle
+      ? `<span style="color: ${color}; font-size: ${size - 6}px;"> &nbsp;${inlineHtml(source.subtitle, subtitle, bar)}</span>`
+      : '') +
+    '</p>'
+  );
+};
+
+function linksHtml(source: WabConfig, color: string): { html: string; width: number } | undefined {
+  const links = (source.links ?? []).filter((link) => /^https?:/i.test(link.url ?? ''));
+  if (links.length === 0) return undefined;
+  const labels = links.map((link) => link.label?.trim() || link.url || '');
+  const anchors = links.map(
+    (link, index) =>
+      `<a href="${escapeHtml(link.url ?? '')}" target="_blank" rel="noopener noreferrer">` +
+      `<span style="color: ${color};">${escapeHtml(labels[index] ?? '')}</span></a>`,
+  );
+  return { html: `<p>${anchors.join(' &nbsp; ')}</p>`, width: textWidth(labels.join('    '), 16) + 16 };
+}
+
+function centerText(app: AppBuilder, id: string): void {
+  const widget = app.widgets[id];
+  if (widget) widget.config.style = { verticalAlign: 'center', wrap: false };
+}
+
+/** Header bar: logo, title, subtitle and links from the left, buttons and search from the right. */
 function addHeader(
   source: WabConfig,
   title: string,
-  background: string,
-  controllerId: string | undefined,
+  color: string,
+  bar: string,
+  height: number,
+  controller: { id: string; width: number } | undefined,
+  searchId: string | undefined,
   context: WidgetContext,
 ): string {
-  const { app } = context;
   const items: LayoutItem[] = [];
-  const color = readableOn(background);
-  let left = 12;
-  // `images/app-logo.png` is the logo every new app gets, not one the author chose.
-  if (source.logo && source.logo !== 'images/app-logo.png') {
-    const url = context.assetUrl(source.logo);
-    const logo = app.addWidget({
-      uri: 'widgets/common/image/',
-      label: 'Logo',
-      config: {
-        functionConfig: {
-          altText: title,
-          toolTip: '',
-          linkParam: {},
-          scale: 'Fit',
-          imageFillMode: 'FIT',
-          imageParam: { url, originalUrl: url, imgSourceType: 'BY_URL' },
-          imageDisplayQualityMode: 'ORIGINAL',
-        },
-        styleConfig: {},
-      },
-    });
-    items.push(place(logo, { left: '8px', top: '6px', width: '36px', height: '36px' }, TOP_LEFT));
-    left = 52;
-  }
   const subtitle = plainText(source.subtitle);
-  const links = (source.links ?? []).filter((link) => /^https?:/i.test(link.url ?? ''));
-  const heading =
-    `<p><strong style="color: ${color}; font-size: 18px;">${escapeHtml(title)}</strong>` +
-    (subtitle
-      ? `<span style="color: ${color}; font-size: 13px;"> &nbsp;${escapeHtml(subtitle)}</span>`
-      : '') +
-    '</p>';
-  const width = links.length > 0 ? '30%' : '50%';
-  const titleId = addHtml(context, 'Title', heading);
-  items.push(place(titleId, { left: `${left}px`, top: '12px', width, height: '28px' }, TOP_LEFT));
-  if (links.length > 0) {
-    const anchors = links.map(
-      (link) =>
-        `<a href="${escapeHtml(link.url ?? '')}" target="_blank" rel="noopener noreferrer">` +
-        `<span style="color: ${color};">${escapeHtml(link.label?.trim() || link.url || '')}</span></a>`,
-    );
-    const linksId = addHtml(
-      context,
-      'Links',
-      `<p style="text-align: right;">${anchors.join(' &nbsp; ')}</p>`,
-    );
-    items.push(place(linksId, { right: '42%', top: '14px', width: '24%', height: '24px' }, TOP_RIGHT));
+  let left = 10;
+  const logo = addLogo(source, title, context);
+  if (logo) {
+    const size = Math.min(40, height - 6);
+    items.push(pin(logo, { left, top: (height - size) / 2 }, size, size));
+    left += size + 8;
   }
-  if (controllerId)
-    items.push(place(controllerId, { right: '8px', top: '0px', width: '40%', height: '48px' }, TOP_RIGHT));
-  return app.addLayout(items, 'Header');
+  const size = height > 60 ? 24 : 20;
+  const width = textWidth(title, size) + (subtitle ? textWidth(subtitle, size - 6) + 12 : 0) + 8;
+  const links = linksHtml(source, color);
+  const titleId = addHtml(context, 'Title', headingHtml(source, title, color, size, bar));
+  const titleWidth = Math.min(
+    width,
+    Math.max(300, (links ? 860 : 1220) - left - (controller?.width ?? 0) - (searchId ? 275 : 0)),
+  );
+  items.push(pin(titleId, { left, top: 0 }, titleWidth, height));
+  centerText(context.app, titleId);
+  if (links) {
+    const linksId = addHtml(context, 'Links', links.html);
+    const start = left + titleWidth + 20;
+    items.push(pin(linksId, { left: start, top: 0 }, Math.min(links.width, 360), height));
+    centerText(context.app, linksId);
+  }
+  let right = 0;
+  if (searchId) {
+    items.push(pin(searchId, { right: 4, top: (height - 32) / 2 }, 265, 32));
+    right = 275;
+  }
+  if (controller) {
+    const box = {
+      right: `${right}px`,
+      top: '0px',
+      width: `min(${controller.width + 4}px, 45%)`,
+      height: `${height}px`,
+    };
+    items.push(place(controller.id, box, { left: true, right: false, top: false, bottom: true }));
+  }
+  return context.app.addLayout(items, 'Header');
+}
+
+/** Rounded header of the Launchpad theme, over the map. */
+function floatingHeader(
+  source: WabConfig,
+  title: string,
+  shift: number,
+  context: WidgetContext,
+): LayoutItem[] {
+  const heading = headingHtml(source, title, '#ffffff', 18, '#333333');
+  const box = addHtml(context, 'Title', heading);
+  const style = {
+    ...background('rgba(51,51,51,0.9)', 23),
+    padding: { unit: 'px', number: [0, 320, 0, 58] },
+  };
+  const items = [pin(box, { left: 15 + shift, top: 17 }, 670, 46)];
+  context.app.addStyle(box, style);
+  centerText(context.app, box);
+  const logo = addLogo(source, title, context);
+  if (logo) items.push(pin(logo, { left: 20 + shift, top: 20 }, 40, 40));
+  const links = linksHtml(source, '#333333');
+  if (links) {
+    const linksId = addHtml(context, 'Links', links.html);
+    const over = {
+      ...background('rgba(255,255,255,0.85)', 4),
+      padding: { unit: 'px', number: [2, 6, 0, 6] },
+    };
+    items.push(pin(linksId, { left: 30 + shift, top: 66 }, Math.min(links.width + 12, 600), 24));
+    context.app.addStyle(linksId, over);
+  }
+  return items;
 }
 
 function addSplash(widget: WabWidget, context: WidgetContext): void {
@@ -414,16 +821,14 @@ function addSplash(widget: WabWidget, context: WidgetContext): void {
   const width = fixed ? `${wh.w}px` : percent;
   const height = fixed ? `${wh.h}px` : percent;
   const box = { position: 'MIDDLE_CENTER', heightMode: 'CUSTOM', widthMode: 'CUSTOM' };
-  const { mode: fill, color, transparency = 0 } = splash.background ?? {};
-  const background = fill === 'color' && color ? color : '#ffffff';
+  const { mode: paint, color, transparency = 0 } = splash.background ?? {};
+  const background = paint === 'color' && color ? color : '#ffffff';
   const textColor = readableOn(background);
   // Text without a color of its own is dark, which a dark background would hide.
   const content = splash.splashContent;
   const readable = textColor === '#ffffff' ? `<span style="color: ${textColor}">${content}</span>` : content;
   const html = addHtml(context, 'Splash text', readable);
-  const layout = app.addLayout([
-    place(html, { left: '16px', right: '16px', top: '16px', bottom: '8px' }, FILL),
-  ]);
+  const layout = app.addLayout([fill(html, { left: '16px', right: '16px', top: '16px', bottom: '8px' })]);
   const id = app.nextId('dialog');
   app.dialogs[id] = {
     id,

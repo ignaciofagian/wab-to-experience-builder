@@ -1,6 +1,19 @@
 /** The parts of Web AppBuilder, web map and Experience Builder documents this tool reads or writes. */
 
+import type { GridNode } from './convert/arrangement.ts';
+
 export type Json = Record<string, unknown>;
+
+export interface WabPosition {
+  left?: number | string;
+  right?: number | string;
+  top?: number | string;
+  bottom?: number | string;
+  width?: number;
+  height?: number;
+  paddingRight?: number;
+  relativeTo?: string;
+}
 
 export interface WabWidget {
   id?: string;
@@ -9,13 +22,22 @@ export interface WabWidget {
   label?: string;
   visible?: boolean;
   openAtStart?: boolean;
+  position?: WabPosition;
+  /** Address of the button image. */
+  icon?: string;
   /** Settings, or the path of the file that holds them (Developer Edition). */
   config?: Json | string;
 }
 
 export interface WabWidgetSet {
   widgets?: WabWidget[];
-  groups?: Array<{ label?: string; widgets?: WabWidget[] }>;
+  groups?: Array<{
+    id?: string;
+    label?: string;
+    visible?: boolean;
+    panel?: { position?: WabPosition };
+    widgets?: WabWidget[];
+  }>;
 }
 
 export interface WabConfig {
@@ -28,6 +50,9 @@ export interface WabConfig {
   map?: { itemId?: string; portalUrl?: string; '3D'?: boolean; mapOptions?: { extent?: Extent } };
   widgetOnScreen?: WabWidgetSet;
   widgetPool?: WabWidgetSet;
+  titleColor?: string;
+  /** Grid of the Dashboard theme. */
+  layoutDefinition?: { layout?: { config?: { content?: GridNode[] } } };
 }
 
 export interface Extent {
@@ -69,6 +94,7 @@ export interface ExbWidget {
   useUtilities?: Array<{ utilityId: string }>;
   layouts?: Record<string, { LARGE: string }>;
   style?: Json;
+  icon?: Json;
 }
 
 export interface LayoutItem {
@@ -97,6 +123,8 @@ export interface ExbConfig {
   layouts: Record<string, ExbLayout>;
   widgets: Record<string, ExbWidget>;
   dialogs: Record<string, Json>;
+  /** Place of the panels of each controller. */
+  controllerPanels: Record<string, Json>;
   dataSources: Record<string, Json>;
   utilities: Record<string, Json>;
   views: Json;

@@ -1,5 +1,5 @@
-import type { ArcGisClient } from '../arcgis/client.ts';
-import { list } from '../json.ts';
+import { ArcGisRequestError, type ArcGisClient } from '../arcgis/client.ts';
+import { list, obj } from '../json.ts';
 import type { MigrationReport } from '../report.ts';
 import type {
   DataSourceRef,
@@ -175,10 +175,14 @@ export class AppBuilder {
   }
 
   /** Registers a service once and returns its id. */
-  addUtility(type: 'GEOCODING' | 'PRINTING', url: string, label: string): string {
+  addUtility(type: 'GEOCODING' | 'PRINTING' | 'GPTask', url: string, label: string): string {
     const known = Object.entries(this.utilities).find(([, utility]) => utility.url === url);
     if (known) return known[0];
     const id = this.nextId('utility');
+    if (type === 'GPTask') {
+      this.utilities[id] = { id, type, label, url, source: 'custom' };
+      return id;
+    }
     const name = type === 'GEOCODING' ? 'geocode' : 'printTask';
     this.utilities[id] = { id, type, name, label, url, source: 'url' };
     return id;
@@ -194,6 +198,16 @@ export class AppBuilder {
         await this.client.getJson(url).catch(() => undefined);
     };
     await Promise.all(Array.from({ length: 8 }, next));
+  }
+
+  /** Description of a geoprocessing task: `gone` when its server says there is none, nothing when it cannot be read. */
+  async geoprocessingTask(url: string): Promise<Json | 'gone' | undefined> {
+    try {
+      return obj(await this.client.getJson<Json>(url));
+    } catch (error) {
+      const code = error instanceof ArcGisRequestError ? error.code : undefined;
+      return code === 400 || code === 404 ? 'gone' : undefined;
+    }
   }
 
   /** Page layouts and file formats a print service offers; empty when it cannot be read. */

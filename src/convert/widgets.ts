@@ -11,7 +11,6 @@ import {
   summary,
   timeline,
 } from './data-widgets.ts';
-import { convertExpression, type WabExpression } from './expression.ts';
 import {
   addHtml,
   layerViewId,
@@ -23,6 +22,7 @@ import {
   type WidgetConverter,
 } from './helpers.ts';
 import { infographic } from './infographic.ts';
+import { convertCondition, query } from './query.ts';
 import { convertSearch } from './search.ts';
 
 export function widgetName(widget: WabWidget): string {
@@ -75,99 +75,6 @@ const filter: WidgetConverter = async (config, label, { app }) => {
     useDataSources: [...fieldsBySource.values()] as never,
   });
 };
-
-const query: WidgetConverter = async (config, label, { app }) => {
-  const id = app.nextId('widget');
-  const items: Json[] = [];
-  const sources: Json[] = [];
-  const outputs: string[] = [];
-  for (const [index, source] of list(config.queries).entries()) {
-    const name = text(source.name) ?? `Query ${index + 1}`;
-    const converted = await convertCondition(
-      source.filter,
-      source.webMapLayerId,
-      source.url,
-      name,
-      label,
-      app,
-    );
-    if (!converted) continue;
-    const configId = String(index + 1);
-    const output = `${id}_output_${configId}`;
-    const hasConditions = (converted.expression.parts as unknown[]).length > 0;
-    items.push({
-      configId,
-      name,
-      useDataSource: converted.ref,
-      outputDataSourceId: output,
-      useAttributeFilter: hasConditions,
-      sqlExprObj: hasConditions ? converted.expression : null,
-      useSpatialFilter: false,
-      spatialRelationUseDataSources: [],
-      resultFieldsType: 'PopupSetting',
-      resultExpandByDefault: source.defaultExpand === true,
-    });
-    const spatial = Object.values(obj(source.spatialFilter)).some(Boolean);
-    if (spatial) app.report.warn('widget', `${label}: ${name}`, 'Its spatial filter must be set again.');
-    app.dataSources[output] = {
-      id: output,
-      type: 'FEATURE_LAYER',
-      label: `${name} result`,
-      originDataSources: [converted.ref],
-      isOutputFromWidget: true,
-    };
-    outputs.push(output);
-    sources.push(converted.ref as unknown as Json);
-  }
-  if (items.length === 0) {
-    app.report.unsupported(
-      'widget',
-      label,
-      'None of its queries could be converted; the widget was dropped.',
-    );
-    return undefined;
-  }
-  return app.addWidget(
-    {
-      uri: 'widgets/arcgis/query/',
-      label,
-      config: {
-        queryItems: items,
-        arrangeType: 'BLOCK',
-        arrangeWrap: false,
-        resultListDirection: 'Vertical',
-        resultPagingStyle: 'MultiPage',
-      },
-      useDataSources: sources as never,
-      outputDataSources: outputs,
-    },
-    id,
-  );
-};
-
-async function convertCondition(
-  source: unknown,
-  layerId: unknown,
-  url: unknown,
-  name: string,
-  widget: string,
-  app: AppBuilder,
-) {
-  const subject = `${widget}: ${name}`;
-  const { expression, fields, unsupported, droppedDates } = convertExpression(obj(source) as WabExpression);
-  if (unsupported.length > 0) {
-    app.report.unsupported('widget', subject, `Conditions without a counterpart: ${unsupported.join(', ')}.`);
-    return undefined;
-  }
-  const ref = await app.layerRef(text(layerId), text(url), name, fields);
-  if (!ref) {
-    app.report.unsupported('widget', subject, 'Its layer is not in the web map and has no service address.');
-    return undefined;
-  }
-  if (droppedDates.length > 0)
-    app.report.warn('widget', subject, `The initial dates of ${droppedDates.join(', ')} start empty.`);
-  return { expression, ref };
-}
 
 const layerList: WidgetConverter = async (config, label, { app }) => {
   const options = Object.entries(obj(config.layerOptions));

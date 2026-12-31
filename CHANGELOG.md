@@ -12,6 +12,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - Infographic, Chart, Near Me, Screening, Situation Awareness, Edit, Smart Editor, Batch Attribute Editor, Group Filter, Summary, Info Summary, Time Slider and Coordinate Conversion.
 - Geoprocessing and Analysis.
 - A layout for phones.
+- Spatial filters, order and result fields of queries, and filters by relative dates.
 - Tabs for the widgets that shared a cell of the Dashboard theme.
 - A page to convert an app from its link in the browser.
 - A log of each migration, `migration-log.txt`, and the list of migrated widgets in the report.

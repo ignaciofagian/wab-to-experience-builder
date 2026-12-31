@@ -73,12 +73,36 @@ export class AppBuilder {
   /** Web map layer id → data source path below the web map, and the layer itself. */
   private readonly mapLayers = new Map<string, { path: string; layer: WebMapLayer }>();
 
+  /** Ids of the tables of the web map, which have no geometry. */
+  private readonly tables: ReadonlySet<unknown>;
+
   constructor(client: ArcGisClient, report: MigrationReport, webMap: WebMap | undefined) {
     this.client = client;
     this.report = report;
     this.trustsIds = webMap === undefined;
     this.indexLayers(webMap?.operationalLayers, MAP_DATA_SOURCE_ID);
     this.indexLayers(webMap?.tables, MAP_DATA_SOURCE_ID);
+    this.tables = new Set(list(webMap?.tables).map(({ id }) => id));
+  }
+
+  isTable(layerId: string | undefined): boolean {
+    return layerId !== undefined && this.tables.has(layerId);
+  }
+
+  /** What is selected in each layer of the web map, except the one given: the reader can use it as a geometry. */
+  selections(except: string): DataSourceRef[] {
+    return [...this.mapLayers].flatMap(([id, { path, layer }]) =>
+      path !== except && !this.tables.has(id) && /\/(Feature|Map)Server\/\d+\/?$/i.test(layer.url ?? '')
+        ? [
+            {
+              dataSourceId: `${path}-selection`,
+              mainDataSourceId: path,
+              rootDataSourceId: MAP_DATA_SOURCE_ID,
+              dataViewId: 'selection',
+            },
+          ]
+        : [],
+    );
   }
 
   /** Data source paths of the layers of the web map. */

@@ -1,8 +1,10 @@
 import type { DataSourceRef, Json, LayoutItem } from '../types.ts';
+import { cleanGrid } from '../clean.ts';
 import type { LayerInfo } from './app-builder.ts';
 import { background, gridCells, type GridNode } from './arrangement.ts';
 import { addChart, addGauge, type ChartMode } from './charts.ts';
 import { bindText } from './data-widgets.ts';
+import { convertExpression, type WabExpression } from './expression.ts';
 import {
   addHtml,
   addImage,
@@ -23,7 +25,7 @@ interface Source {
 }
 
 /** Layer an infographic reads: one of the web map, or one the app defines apart. */
-async function sourceOf(config: Json, context: WidgetContext): Promise<Source | undefined> {
+async function sourceOf(config: Json, label: string, context: WidgetContext): Promise<Source | undefined> {
   const { app } = context;
   const own = obj(config.dataSource);
   const shared = obj(context.dataSources[String(own.frameWorkDsId)]);
@@ -31,8 +33,22 @@ async function sourceOf(config: Json, context: WidgetContext): Promise<Source | 
   if (own.dataSourceType === 'DATA_SOURCE_FROM_FRAMEWORK' && shared.type !== 'Features') return undefined;
   const id = text(own.layerId);
   const url = text(shared.url);
-  const ref = await app.layerRef(id, url, text(own.name) ?? 'Layer', []);
-  return ref && { ref, info: await app.layerInfo(id, url) };
+  const name = text(own.name) ?? 'Layer';
+  let ref = await app.layerRef(id, url, name, []);
+  if (!ref) return undefined;
+  const filter = obj(shared.filter);
+  if (list(filter.parts).length > 0) {
+    const { expression, unsupported } = convertExpression(filter as WabExpression);
+    const sql = text(filter.expr) ?? '';
+    if (unsupported.length > 0)
+      app.report.warn(
+        'widget',
+        label,
+        `It uses the whole layer; its filter must be set again: ${sql || unsupported.join(', ')}.`,
+      );
+    else ref = app.addDataView(ref, name, { ...expression, sql, displaySQL: sql });
+  }
+  return { ref, info: await app.layerInfo(id, url) };
 }
 
 const CENTER = { start: 'left', left: 'left', end: 'right', right: 'right' } as Record<string, string>;
@@ -198,7 +214,7 @@ export const infographic: WidgetConverter = async (config, label, context) => {
   const { app } = context;
   const pieces = list(config.dijits).filter(({ visible }) => visible !== false);
   const needsData = pieces.some(({ type }) => ['number', 'gauge', 'chart'].includes(String(type)));
-  const source = needsData ? await sourceOf(config, context) : undefined;
+  const source = needsData ? await sourceOf(config, label, context) : undefined;
   if (needsData && !source) {
     app.report.unsupported(
       'widget',
@@ -213,16 +229,18 @@ export const infographic: WidgetConverter = async (config, label, context) => {
   for (const piece of pieces) {
     const own = obj(piece.config);
     const type = String(piece.type);
+    const link = text(obj(own.background).link);
     const color = text(obj(own.background).backgroundColor) ?? text(obj(own.display).backgroundColor);
     let id: string | undefined;
     if (type === 'text') {
       if (!text(own.text)) continue;
-      const lines = escapeHtml(String(own.text)).replace(/\r?\n/g, '<br>');
+      const plain = escapeHtml(String(own.text)).replace(/\r?\n/g, '<br>');
+      const lines = link ? `<a href="${escapeHtml(link)}">${plain}</a>` : plain;
       id = addHtml(context, `${label} text`, styled(lines, own));
       center(context, id, own);
     } else if (type === 'image') {
       if (!text(own.image)) continue;
-      id = addImage(context, `${label} image`, String(own.image), text(own.alt) ?? '');
+      id = addImage(context, `${label} image`, String(own.image), text(own.alt) ?? '', link);
     } else if (source && type === 'number') id = addNumber(own, label, source, context);
     else if (source && type === 'gauge') id = addGaugeFrom(own, label, source, context);
     else if (source && type === 'chart') id = await addChartFrom(own, label, source, context);
@@ -246,7 +264,7 @@ export const infographic: WidgetConverter = async (config, label, context) => {
     app.noteExtent(source.ref, label, extent === 'on' || extent === true);
   }
 
-  const nodes = (obj(config.layout).definition ?? []) as GridNode[];
+  const nodes = cleanGrid(obj(config.layout).definition) ?? [];
   const cells = gridCells(nodes.map(toCells), new Set(ids.keys()), undefined, 'column');
   const placed = new Set<string>();
   const items: LayoutItem[] = [];
@@ -270,7 +288,14 @@ export const infographic: WidgetConverter = async (config, label, context) => {
   for (const [piece, id] of ids)
     if (!placed.has(piece)) {
       if (cells.length === 0 && ids.size === 1) add(piece, 0, 0, 100, 100);
-      else delete app.widgets[id];
+      else {
+        app.report.warn(
+          'widget',
+          label,
+          `${app.widgets[id]?.label}: left out, it has no place in the layout.`,
+        );
+        app.removeWidget(id);
+      }
     }
 
   const layout = app.addLayout(items, label);

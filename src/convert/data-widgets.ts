@@ -89,7 +89,17 @@ export const chart: WidgetConverter = async (config, label, { app }) => {
       if (source[type] && !kinds.some((kind) => kind.type === type))
         kinds.push({ type, display: obj(source[type]) });
     const [first, ...others] = kinds;
-    if (!first) continue;
+    const mode = String(source.mode) as ChartMode;
+    const category = text(mode === 'feature' ? source.labelField : source.categoryField);
+    const values = texts(source.valueFields);
+    if (!first || (mode !== 'field' && !category) || (mode !== 'count' && values.length === 0)) {
+      app.report.unsupported(
+        'widget',
+        `${label}: ${name}`,
+        'It does not say its kind of chart or its fields.',
+      );
+      continue;
+    }
     if (others.length > 0)
       app.report.warn(
         'widget',
@@ -97,7 +107,6 @@ export const chart: WidgetConverter = async (config, label, { app }) => {
         `Shown as ${first.type}; the reader could also choose ${others.map(({ type }) => type).join(', ')}.`,
       );
     const { type, display } = first;
-    const mode = String(source.mode) as ChartMode;
     const filter = obj(source.filter);
     const where = text(filter.expr);
     let { ref } = layer;
@@ -120,8 +129,8 @@ export const chart: WidgetConverter = async (config, label, { app }) => {
         info: layer.info,
         mode,
         type,
-        category: text(mode === 'feature' ? source.labelField : source.categoryField),
-        values: texts(source.valueFields),
+        category,
+        values,
         operation: text(source.operation),
         sort:
           typeof source.sortOrder === 'string'
@@ -167,22 +176,25 @@ interface Analysis {
   label?: string;
 }
 
+const isAnalysis = (tab: Json): boolean =>
+  Boolean(text(tab.layers)) && /^(proximity|closest|summary|groupedSummary)$/.test(String(tab.type));
+
+const skippedTabs = (config: Json): string[] =>
+  list(config.tabs)
+    .filter((tab) => !isAnalysis(tab))
+    .map((tab) => text(tab.label) ?? text(tab.layerTitle) ?? String(tab.type ?? 'without type'));
+
 /** Layers of Near Me, Screening and Situation Awareness, in the terms of the first one. */
 function analysesOf(config: Json): Analysis[] {
   if (Array.isArray(config.tabs))
-    return list(config.tabs).flatMap((tab): Analysis[] => {
-      const type = String(tab.type);
-      const id = text(tab.layers);
-      if (!id || !/^(proximity|closest|summary|groupedSummary)$/.test(type)) return [];
-      return [
-        {
-          type: type === 'groupedSummary' ? 'summary' : (type as Analysis['type']),
-          id,
-          url: text(obj(tab.advStat).url),
-          label: text(tab.label) ?? text(tab.layerTitle),
-        },
-      ];
-    });
+    return list(config.tabs)
+      .filter(isAnalysis)
+      .map((tab) => ({
+        type: tab.type === 'groupedSummary' ? 'summary' : (tab.type as Analysis['type']),
+        id: text(tab.layers),
+        url: text(obj(tab.advStat).url),
+        label: text(tab.label) ?? text(tab.layerTitle),
+      }));
   const layers = list(config.searchLayers ?? config.layers);
   return layers.map((layer) => ({
     type: 'proximity',
@@ -197,6 +209,9 @@ export const nearMe: WidgetConverter = async (config, label, { app }) => {
   const outputs: string[] = [];
   const sources: DataSourceRef[] = [];
   const layersInfo: Json[] = [];
+  const skipped = skippedTabs(config);
+  if (skipped.length > 0)
+    app.report.unsupported('widget', label, `Its tabs ${skipped.join(', ')} have no counterpart.`);
   for (const analysis of analysesOf(config)) {
     const layer = await findLayer(app, analysis.id, analysis.url, analysis.label);
     const name = analysis.label ?? layer?.name ?? 'Layer';
@@ -374,6 +389,8 @@ export const edit: WidgetConverter = async (config, label, { app }) => {
         app.report.warn('widget', label, `The layer ${name} does not allow editing and was left out.`);
       continue;
     }
+    if (!info.known && list(layer.fieldInfos).length > 0)
+      app.report.warn('widget', label, `The layer ${name} could not be read: choose its fields again.`);
     const { fields: _, ...ref } = found.ref;
     const visible = list(layer.fieldInfos).filter((field) => field.visible !== false);
     const names = visible.length > 0 ? visible.map((field) => String(field.fieldName)) : undefined;
@@ -604,8 +621,11 @@ const NOTATIONS: Record<string, [name: string, label: string, pattern: string]> 
 };
 
 export const coordinateConversion: WidgetConverter = (config, label, { app }) => {
-  const asked = list(config.initialCoords).map((entry) => String(entry.notation));
-  const lost = asked.filter((name) => !NOTATIONS[name] && !/^UTM/.test(name));
+  const asked = list(config.initialCoords).map((entry) =>
+    // UTM is also written with the letter of the hemisphere.
+    String(entry.notation).replace(/^UTM.*/, 'UTM'),
+  );
+  const lost = asked.filter((name) => !NOTATIONS[name]);
   if (lost.length > 0)
     app.report.warn('widget', label, `Notations without a counterpart: ${lost.join(', ')}.`);
   const outputSettings = Object.entries(NOTATIONS).map(([notation, [name, title, pattern]]) => ({
@@ -702,8 +722,11 @@ export const summary: WidgetConverter = async (config, label, { app }) => {
   const lines: string[] = [];
   const fields: string[] = [];
   const add = (title: string, statistic: string, field: string): void => {
-    const value = statisticHtml(ref, statistic, field, `${label}_${lines.length}`.replace(/\W/g, '_'));
-    if (!value) return;
+    const value = statisticHtml(ref, statistic, field, `${app.nextId('number')}_0`);
+    if (!value) {
+      app.report.warn('widget', label, `Its number ${title} was left out: ${statistic} has no counterpart.`);
+      return;
+    }
     lines.push(
       `<p style="text-align: center;"><span style="font-size: 26px;"><strong>${value}</strong></span></p>` +
         `<p style="text-align: center;">${escapeHtml(title)}</p><p>&nbsp;</p>`,

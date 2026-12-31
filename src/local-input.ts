@@ -17,7 +17,9 @@ export async function resolveInput(input: string, options: InputOptions): Promis
   const path = resolve(target.path);
   if (!existsSync(path)) throw new Error(`File or folder not found: ${path}`);
   const file = statSync(path).isDirectory() ? join(path, 'config.json') : path;
-  const readJson = async (name: string): Promise<unknown> => JSON.parse(await readFile(name, 'utf8'));
+  // Windows editors may start the file with a mark that is not JSON.
+  const readJson = async (name: string): Promise<unknown> =>
+    JSON.parse((await readFile(name, 'utf8')).replace(/^\uFEFF/, ''));
   return resolveLoaded(await readJson(file), {
     ...options,
     source: relative(process.cwd(), file) || file,

@@ -88,6 +88,9 @@ export interface DataSourceRef {
   fields?: string[];
 }
 
+/** Layout of each screen size; the LARGE one stands in for those left out. */
+export type SizeLayouts = Partial<Record<'LARGE' | 'SMALL', string>>;
+
 export interface ExbWidget {
   id: string;
   uri: string;
@@ -100,7 +103,7 @@ export interface ExbWidget {
   enableDataAction?: boolean;
   outputDataSources?: string[];
   useUtilities?: Array<{ utilityId: string }>;
-  layouts?: Record<string, { LARGE: string }>;
+  layouts?: Record<string, SizeLayouts>;
   style?: Json;
   icon?: Json;
 }

@@ -1,11 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import type { ArcGisClient } from './arcgis/client.ts';
 import { convertExpression, convertOperator } from './convert/expression.ts';
+import { plainText } from './convert/helpers.ts';
 import type { ResolvedInput } from './input.ts';
 import { describeInput } from './input.ts';
 import { MigrationLog } from './log.ts';
-import { migrate, plainText, readableOn } from './migrate.ts';
-import type { ExbConfig, ExbWidget, Json, WabConfig, WabPosition, WabWidget } from './types.ts';
+import { migrate, readableOn } from './migrate.ts';
+import type { ExbConfig, ExbWidget, Json, SizeLayouts, WabConfig, WabPosition, WabWidget } from './types.ts';
 
 const PARCELS = 'https://example.com/arcgis/rest/services/Parcels/MapServer';
 const ROADS = 'https://example.com/arcgis/rest/services/Roads/FeatureServer/0';
@@ -74,11 +75,11 @@ function brokenReferences(config: ExbConfig): string[] {
       } else if (!config.widgets[item.widgetId ?? '']) missing.push(item.widgetId ?? 'widget');
   for (const { views = [] } of Object.values(config.sections) as Array<{ views?: string[] }>)
     for (const view of views) if (!config.views[view]) missing.push(view);
-  for (const { layout } of Object.values(config.views) as Array<{ layout: { LARGE: string } }>)
-    if (!config.layouts[layout.LARGE]) missing.push(layout.LARGE);
+  for (const { layout } of Object.values(config.views) as Array<{ layout: SizeLayouts }>)
+    for (const id of Object.values(layout)) if (!config.layouts[id]) missing.push(id);
   for (const widget of Object.values(config.widgets)) {
     for (const sizes of Object.values(widget.layouts ?? {}))
-      if (!config.layouts[sizes.LARGE]) missing.push(sizes.LARGE);
+      for (const id of Object.values(sizes)) if (!config.layouts[id]) missing.push(id);
     for (const id of widget.useMapWidgetIds ?? []) if (!config.widgets[id]) missing.push(id);
     for (const id of widget.outputDataSources ?? []) if (!config.dataSources[id]) missing.push(id);
     for (const { utilityId } of widget.useUtilities ?? [])
@@ -221,13 +222,12 @@ describe('migrate', () => {
   });
 
   it('reports what it does not convert, with what to use instead', async () => {
-    const { report } = await migrate(input(pool('Geoprocessing', {}, { label: 'Buffer' })), client);
+    const { report } = await migrate(input(pool('RelatedTableCharts', {}, { label: 'Buffer' })), client);
     expect(report.issues).toContainEqual({
       level: 'unsupported',
       scope: 'widget',
       subject: 'Buffer',
-      message:
-        'The Geoprocessing widget is not converted. Add it by hand: Analysis widget with a custom tool.',
+      message: 'The RelatedTableCharts widget is not converted. Add it by hand: Chart widget.',
     });
   });
 
@@ -335,12 +335,12 @@ describe('migrate', () => {
   it('records what happened, with what each widget became', async () => {
     const seen: string[] = [];
     const log = new MigrationLog(({ level, message }) => seen.push(`${level} ${message}`));
-    const widgets = ['Legend', 'Geoprocessing'].map((name) => ({ name, uri: `widgets/${name}/Widget` }));
+    const widgets = ['Legend', 'IncidentAnalysis'].map((name) => ({ name, uri: `widgets/${name}/Widget` }));
     const { report } = await migrate(input({ widgetPool: { widgets } }), client, log);
     expect(report.converted).toEqual([{ name: 'Legend', label: 'Legend', result: 'Legend' }]);
     expect(seen[0]).toContain('App "Parcels"');
     expect(seen).toContain('done Legend (Legend) → Legend');
-    expect(seen.at(-1)).toMatch(/^unsupported Geoprocessing:/);
+    expect(seen.at(-1)).toMatch(/^unsupported Incident Analysis:/);
     expect(log.toText().trim().split('\n')).toHaveLength(seen.length);
   });
 
@@ -522,6 +522,25 @@ describe('migrate', () => {
       const { config, report } = await migrate(input(app), client);
       expect(lost(config)).toEqual([]);
       expect(messages(report)).toContain('Sketch');
+    });
+
+    it('shows the fixed panel of Jewelry Box, which its theme marks as not visible', async () => {
+      const panel = { position: { left: 0, top: 40, bottom: 0, width: 360 } };
+      const groups = [{ id: 'side', visible: false, panel, widgets: [widget('Legend')] }];
+      const app = { theme: { name: 'JewelryBoxTheme' }, widgetOnScreen: { groups } };
+      const { config, report } = await migrate(input(app), client);
+      const { LARGE } = config.pages.page_0?.layout as { LARGE: string };
+      const [map, legend] = Object.values(config.layouts[LARGE]?.content ?? {});
+      expect(map?.bbox).toMatchObject({ left: '360px' });
+      expect(legend?.widgetId).toBe(byUri(config, 'legend').id);
+      expect(legend?.bbox).toMatchObject({ left: '0px', width: '360px', height: '100%' });
+      expect(messages(report)).toContain('Side panel');
+    });
+
+    it('centers the title in its bar', async () => {
+      const { config } = await migrate(input({ theme: { name: 'FoldableTheme' } }), client);
+      const title = Object.values(config.widgets).find(({ label }) => label === 'Title');
+      expect(title?.config.style).toEqual({ verticalAlignment: 'middle', wrap: false });
     });
 
     it('keeps the title of Box and Dart without buttons', async () => {
@@ -762,7 +781,8 @@ describe('migrate', () => {
 describe('convertExpression', () => {
   it('translates operators', () => {
     expect(convertOperator('numberOperatorIsAtLeast')).toBe('NUMBER_OPERATOR_IS_AT_LEAST');
-    expect(convertOperator('dateOperatorInTheLast')).toBeUndefined();
+    expect(convertOperator('dateOperatorInTheLast')).toBe('DATE_OPERATOR_IS_IN_THE_LAST');
+    expect(convertOperator('dateOperatorIsSoon')).toBeUndefined();
   });
 
   it('keeps which filters narrow the choices of the next ones', () => {

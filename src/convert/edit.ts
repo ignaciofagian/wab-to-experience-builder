@@ -1,7 +1,15 @@
 import type { Json } from '../types.ts';
 import { findLayer } from './data-widgets.ts';
-import { layerViewId, list, MAP_VIEW_ID, obj, text, useMap, type WidgetConverter } from './helpers.ts';
-import { plainText } from './html.ts';
+import {
+  layerViewId,
+  list,
+  MAP_VIEW_ID,
+  obj,
+  text,
+  useMap,
+  plainText,
+  type WidgetConverter,
+} from './helpers.ts';
 
 /** Edit, Smart Editor and Batch Attribute Editor. */
 

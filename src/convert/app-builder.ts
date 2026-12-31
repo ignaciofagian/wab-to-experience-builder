@@ -1,4 +1,4 @@
-import type { ArcGisClient } from '../arcgis/client.ts';
+import { ArcGisRequestError, type ArcGisClient } from '../arcgis/client.ts';
 import { portalJson } from '../input.ts';
 import { list, obj, text } from '../json.ts';
 import type { MigrationReport } from '../report.ts';
@@ -77,6 +77,9 @@ export class AppBuilder {
   /** Web map layer id → data source path below the web map, and the layer itself. */
   private readonly mapLayers = new Map<string, { path: string; layer: WebMapLayer }>();
 
+  /** Ids of the tables of the web map, which have no geometry. */
+  private readonly tables: ReadonlySet<unknown>;
+
   constructor(client: ArcGisClient, report: MigrationReport, webMap: WebMap | undefined) {
     this.client = client;
     this.report = report;
@@ -85,6 +88,27 @@ export class AppBuilder {
     this.routing = obj(viewing.routing).enabled === true;
     this.indexLayers(webMap?.operationalLayers, MAP_DATA_SOURCE_ID);
     this.indexLayers(webMap?.tables, MAP_DATA_SOURCE_ID);
+    this.tables = new Set(list(webMap?.tables).map(({ id }) => id));
+  }
+
+  isTable(layerId: string | undefined): boolean {
+    return layerId !== undefined && this.tables.has(layerId);
+  }
+
+  /** What is selected in each layer of the web map, except the one given: the reader can use it as a geometry. */
+  selections(except: string): DataSourceRef[] {
+    return [...this.mapLayers].flatMap(([id, { path, layer }]) =>
+      path !== except && !this.tables.has(id) && /\/(Feature|Map)Server\/\d+\/?$/i.test(layer.url ?? '')
+        ? [
+            {
+              dataSourceId: `${path}-selection`,
+              mainDataSourceId: path,
+              rootDataSourceId: MAP_DATA_SOURCE_ID,
+              dataViewId: 'selection',
+            },
+          ]
+        : [],
+    );
   }
 
   /** Reads a document of the portal of the app, given its address below `/sharing/rest`; undefined when it cannot. */
@@ -171,10 +195,14 @@ export class AppBuilder {
   }
 
   /** Registers a service once and returns its id. */
-  addUtility(type: 'GEOCODING' | 'PRINTING' | 'ROUTING', url: string, label: string): string {
+  addUtility(type: 'GEOCODING' | 'PRINTING' | 'ROUTING' | 'GPTask', url: string, label: string): string {
     const known = Object.entries(this.utilities).find(([, utility]) => utility.url === url);
     if (known) return known[0];
     const id = this.nextId('utility');
+    if (type === 'GPTask') {
+      this.utilities[id] = { id, type, label, url, source: 'custom' };
+      return id;
+    }
     const name = { GEOCODING: 'geocode', PRINTING: 'printTask', ROUTING: 'route' }[type];
     this.utilities[id] = { id, type, name, label, url, source: 'url' };
     return id;
@@ -204,6 +232,16 @@ export class AppBuilder {
         await this.client.getJson(url).catch(() => undefined);
     };
     await Promise.all(Array.from({ length: 8 }, next));
+  }
+
+  /** Description of a geoprocessing task: `gone` when its server says there is none, nothing when it cannot be read. */
+  async geoprocessingTask(url: string): Promise<Json | 'gone' | undefined> {
+    try {
+      return obj(await this.client.getJson<Json>(url));
+    } catch (error) {
+      const code = error instanceof ArcGisRequestError ? error.code : undefined;
+      return code === 400 || code === 404 ? 'gone' : undefined;
+    }
   }
 
   /** Page layouts and file formats a print service offers; empty when it cannot be read. */

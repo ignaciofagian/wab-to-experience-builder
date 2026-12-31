@@ -72,16 +72,6 @@ const styleAttribute = (styles: Array<[string, string]>): string =>
     ? ` style="${attributeText(styles.map(([name, value]) => `${name}: ${value};`).join(' '))}"`
     : '';
 
-/** Titles may carry HTML, which is dropped along with the entities it needs. */
-export function plainText(value: string | undefined): string {
-  const entities: Record<string, string> = { amp: '&', lt: '<', gt: '>', quot: '"', nbsp: ' ', '#39': "'" };
-  return (value ?? '')
-    .replace(/<[^>]*>/g, ' ')
-    .replace(/&(#39|\w+);/g, (entity, name: string) => entities[name] ?? entity)
-    .replace(/\s+/g, ' ')
-    .trim();
-}
-
 /** Address of a link the reader can follow, if it is one. */
 export function linkAddress(value: string | undefined): string | undefined {
   const url = (value ?? '').trim();

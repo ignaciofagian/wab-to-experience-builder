@@ -3,8 +3,16 @@ import type { AppBuilder } from './app-builder.ts';
 import { addController, fill, place } from './arrangement.ts';
 import { findLayer, hexColor, tabbed, type Layer } from './data-widgets.ts';
 import { directions } from './directions.ts';
-import { list, obj, text, texts, useMap, type WidgetContext, type WidgetConverter } from './helpers.ts';
-import { plainText } from './html.ts';
+import {
+  list,
+  obj,
+  text,
+  texts,
+  useMap,
+  plainText,
+  type WidgetContext,
+  type WidgetConverter,
+} from './helpers.ts';
 import { convertSearch } from './search.ts';
 
 /** Widgets that look for what there is around a place, all of them turned into Near Me. */

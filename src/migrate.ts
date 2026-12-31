@@ -13,10 +13,10 @@ import {
   type ControllerOptions,
   type MapButton,
 } from './convert/arrangement.ts';
+import { addPhoneLayouts, PHONE_HEADER_HEIGHT, placedLogo } from './convert/mobile.ts';
 import { hexOf, themeColor, themeDesign } from './convert/themes.ts';
-import { linkAddress, plainText } from './convert/html.ts';
-export { plainText } from './convert/html.ts';
-import { addHtml, addImage, escapeHtml, type WidgetContext } from './convert/helpers.ts';
+import { linkAddress } from './convert/html.ts';
+import { addHtml, addImage, escapeHtml, plainText, type WidgetContext } from './convert/helpers.ts';
 import { MANUAL_REPLACEMENTS, widgetConverters, widgetName } from './convert/widgets.ts';
 import { cleanApp } from './clean.ts';
 import { text } from './json.ts';
@@ -166,6 +166,8 @@ export async function migrate(
   const openAtStart: string[] = [];
   const tables: Array<{ id: string; open: boolean }> = [];
   let headerSearch: string | undefined;
+  const searches: string[] = [];
+  const coordinates: string[] = [];
   // The floating header moves aside to leave room for the tools of the map.
   const shift = design.header === 'floating' ? 45 : 0;
 
@@ -235,6 +237,7 @@ export async function migrate(
     const position = widget.position ?? {};
     const isPlaced = [position.left, position.right].some((value) => value !== undefined);
     if (name === 'Search') {
+      searches.push(id);
       const inHeader = position.relativeTo === 'browser' && Number(position.top) < 10;
       if (inHeader && hasHeader && design.header === 'bar' && !headerSearch) headerSearch = id;
       else {
@@ -246,6 +249,7 @@ export async function migrate(
         onMap.push(pin(id, moved, position.width ?? 280, 32));
       }
     } else if (name === 'Coordinate') {
+      coordinates.push(id);
       const { bottom } = position;
       // The scale bar of the Map widget sits lower than the original one.
       const lifted = typeof bottom === 'number' && bottom < 58 ? { ...position, bottom: 58 } : position;
@@ -510,8 +514,7 @@ export async function migrate(
 
   if (hasHeader && design.header === 'floating')
     onMap.unshift(...floatingHeader(source, title, shift, context));
-  // Layouts are read when the app opens, so the map takes its final content here.
-  app.widgets[MAP_WIDGET_ID].layouts = { MapFixedLayout: { LARGE: app.addLayout(onMap, 'Map FixedLayout') } };
+  const mapLayout = app.addLayout(onMap, 'Map FixedLayout');
   const bodyLayout = app.addLayout([
     docked.map ? { ...docked.map, widgetId: MAP_WIDGET_ID } : fill(MAP_WIDGET_ID, mapInset),
     ...docked.items,
@@ -519,22 +522,41 @@ export async function migrate(
   ]);
   const barColor = design.whiteHeader ? '#ffffff' : color;
   const barText = source.titleColor || (design.whiteHeader ? color : readableOn(color));
-  const header =
+  const headerLayout =
     hasHeader && design.header === 'bar'
+      ? addHeader(source, title, barText, barColor, headerHeight, headerController, headerSearch, context)
+      : undefined;
+  const hasTitle = hasHeader || kind === 'box' || kind === 'dart';
+  const logo = placedLogo(app, [...Object.values(app.layouts[headerLayout ?? '']?.content ?? {}), ...onMap]);
+  const phone = addPhoneLayouts(app, controllerPanels, {
+    ...(hasTitle
       ? {
-          layout: {
-            LARGE: addHeader(
-              source,
-              title,
-              barText,
-              barColor,
-              headerHeight,
-              headerController,
-              headerSearch,
-              context,
-            ),
+          heading: {
+            title,
+            color: headerLayout ? barText : iconColor,
+            background: headerLayout ? barColor : color,
+            ...(logo ? { logo } : {}),
           },
-          height: { LARGE: `${headerHeight}px` },
+        }
+      : {}),
+    inHeader: headerLayout !== undefined,
+    links: hasHeader ? headerLinks(source) : [],
+    buttons: [...buttons, ...mapButtons.map(({ id }) => id), ...tables.map(({ id }) => id)],
+    controller: themed({
+      open: [...openAtStart, ...[...mapButtons, ...tables].filter(({ open }) => open).map(({ id }) => id)],
+    }),
+    searches,
+    coordinates,
+    docked: docked.widgets,
+    tools,
+  });
+  // Layouts are read when the app opens, so the map takes its final content here.
+  app.widgets[MAP_WIDGET_ID].layouts = { MapFixedLayout: { LARGE: mapLayout, SMALL: phone.map } };
+  const header =
+    headerLayout && phone.header
+      ? {
+          layout: { LARGE: headerLayout, SMALL: phone.header },
+          height: { LARGE: `${headerHeight}px`, SMALL: `${PHONE_HEADER_HEIGHT}px` },
           backgroundColor: barColor,
           textColor: barText,
         }
@@ -567,7 +589,7 @@ export async function migrate(
         type: 'NORMAL',
         mode: 'FIT_WINDOW',
         label: 'Map',
-        layout: { LARGE: bodyLayout },
+        layout: { LARGE: bodyLayout, SMALL: phone.body },
         isDefault: true,
         isVisible: true,
         header: header !== undefined,
@@ -618,11 +640,16 @@ async function dockWidgets(
   convert: (widget: WabWidget) => Promise<string | undefined>,
   color: string,
   context: WidgetContext,
-): Promise<{ map?: LayoutItem; items: LayoutItem[] }> {
+): Promise<{
+  map?: LayoutItem;
+  items: LayoutItem[];
+  widgets: Array<{ id: string; label: string }>;
+}> {
   const { app } = context;
   const items: LayoutItem[] = [];
   const cells = new Map<string, Array<{ id: string; label: string }>>();
-  const groups = (source.widgetOnScreen?.groups ?? []).filter(({ visible }) => visible !== false);
+  // The viewer showed every panel with a widget, also those marked as not visible, as some themes do.
+  const groups = source.widgetOnScreen?.groups ?? [];
   const grid = source.layoutDefinition?.layout?.config?.content;
   const keys = new Set(['map', ...groups.map(({ id = '' }) => id)]);
   const inGrid = grid && new Set(gridCells(grid, keys).map(({ id }) => id));
@@ -641,7 +668,9 @@ async function dockWidgets(
     }
     if (widgets.length > 0) cells.set(key, widgets);
   }
-  if (cells.size === 0) return { items };
+  // A label may carry HTML, as the title of the app.
+  const widgets = [...cells.values()].flat().map(({ id, label }) => ({ id, label: plainText(label) }));
+  if (cells.size === 0) return { items, widgets };
   const titleColor = readableOn(color);
   const addCell = (
     left: string,
@@ -709,14 +738,24 @@ async function dockWidgets(
       const height = `${percent(cell.height)} - 4px`;
       addCells(box.left, percent(cell.top), box.width, height, cells.get(cell.id) ?? []);
     }
-    return { ...(map ? { map } : {}), items };
+    return { ...(map ? { map } : {}), items, widgets };
   }
 
   const [first] = groups.filter((group) => cells.has(group.id ?? ''));
   const { left, width = 360 } = first?.panel?.position ?? {};
   const x = left === undefined ? `calc(100% - ${width}px)` : '0px';
-  addCells(x, '0%', `${width}px`, '100%', [...cells.values()].flat());
-  return { map: fill('', left === undefined ? { right: `${width}px` } : { left: `${width}px` }), items };
+  const [only] = widgets;
+  if (only && widgets.length === 1) {
+    // This panel had no title.
+    items.push(place(only.id, { left: x, top: '0px', width: `${width}px`, height: '100%' }, TOP_LEFT));
+    if (!app.widgets[only.id]?.style?.background) app.addStyle(only.id, background('#ffffff'));
+  } else addCells(x, '0%', `${width}px`, '100%', widgets);
+  app.report.info('app', 'Side panel', 'Its panel is always open now; the reader could fold or enlarge it.');
+  return {
+    map: fill('', left === undefined ? { right: `${width}px` } : { left: `${width}px` }),
+    items,
+    widgets,
+  };
 }
 
 /** Rough width of a text, to leave room for what comes after it. */
@@ -747,21 +786,29 @@ const headingHtml = (source: WabConfig, title: string, color: string, size: numb
   );
 };
 
+/** Links of the header that lead somewhere. */
+function headerLinks(source: WabConfig): Array<{ label: string; url: string }> {
+  return (source.links ?? []).flatMap((link) => {
+    const url = linkAddress(link.url);
+    return url ? [{ label: plainText(link.label) || link.url || '', url }] : [];
+  });
+}
+
 function linksHtml(source: WabConfig, color: string): { html: string; width: number } | undefined {
-  const links = (source.links ?? []).filter((link) => linkAddress(link.url));
+  const links = headerLinks(source);
   if (links.length === 0) return undefined;
-  const labels = links.map((link) => plainText(link.label) || link.url || '');
   const anchors = links.map(
-    (link, index) =>
-      `<a href="${escapeHtml(linkAddress(link.url) ?? '')}" target="_blank" rel="noopener noreferrer">` +
-      `<span style="color: ${color};">${escapeHtml(labels[index] ?? '')}</span></a>`,
+    ({ label, url }) =>
+      `<a href="${escapeHtml(url)}" target="_blank" rel="noopener noreferrer">` +
+      `<span style="color: ${color};">${escapeHtml(label)}</span></a>`,
   );
+  const labels = links.map(({ label }) => label);
   return { html: `<p>${anchors.join(' &nbsp; ')}</p>`, width: textWidth(labels.join('    '), 16) + 16 };
 }
 
 function centerText(app: AppBuilder, id: string): void {
   const widget = app.widgets[id];
-  if (widget) widget.config.style = { verticalAlign: 'center', wrap: false };
+  if (widget) widget.config.style = { verticalAlignment: 'middle', wrap: false };
 }
 
 /** Header bar: logo, title, subtitle and links from the left, buttons and search from the right. */

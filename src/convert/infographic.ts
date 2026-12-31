@@ -73,8 +73,8 @@ function styled(html: string, config: Json): string {
 function center(context: WidgetContext, id: string, config: Json): void {
   const widget = context.app.widgets[id];
   const vertical = String(obj(obj(config.background).alignment).vertical);
-  const verticalAlign = vertical === 'top' ? 'start' : vertical === 'bottom' ? 'end' : 'center';
-  if (widget) widget.config.style = { verticalAlign, wrap: true };
+  const verticalAlignment = vertical === 'top' || vertical === 'bottom' ? vertical : 'middle';
+  if (widget) widget.config.style = { verticalAlignment, wrap: true };
 }
 
 function addNumber(config: Json, label: string, source: Source, context: WidgetContext): string | undefined {

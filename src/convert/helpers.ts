@@ -58,7 +58,7 @@ export function addText(app: AppBuilder, label: string, html: string, style?: Js
   return app.addWidget({
     uri: 'widgets/common/text/',
     label,
-    config: { text: html, style: { verticalAlign: 'start', wrap: true } },
+    config: { text: html, style: { verticalAlignment: 'top', wrap: true } },
     ...(style ? { style } : {}),
   });
 }

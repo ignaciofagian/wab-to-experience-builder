@@ -524,6 +524,25 @@ describe('migrate', () => {
       expect(messages(report)).toContain('Sketch');
     });
 
+    it('shows the fixed panel of Jewelry Box, which its theme marks as not visible', async () => {
+      const panel = { position: { left: 0, top: 40, bottom: 0, width: 360 } };
+      const groups = [{ id: 'side', visible: false, panel, widgets: [widget('Legend')] }];
+      const app = { theme: { name: 'JewelryBoxTheme' }, widgetOnScreen: { groups } };
+      const { config, report } = await migrate(input(app), client);
+      const { LARGE } = config.pages.page_0?.layout as { LARGE: string };
+      const [map, legend] = Object.values(config.layouts[LARGE]?.content ?? {});
+      expect(map?.bbox).toMatchObject({ left: '360px' });
+      expect(legend?.widgetId).toBe(byUri(config, 'legend').id);
+      expect(legend?.bbox).toMatchObject({ left: '0px', width: '360px', height: '100%' });
+      expect(messages(report)).toContain('Side panel');
+    });
+
+    it('centers the title in its bar', async () => {
+      const { config } = await migrate(input({ theme: { name: 'FoldableTheme' } }), client);
+      const title = Object.values(config.widgets).find(({ label }) => label === 'Title');
+      expect(title?.config.style).toEqual({ verticalAlignment: 'middle', wrap: false });
+    });
+
     it('keeps the title of Box and Dart without buttons', async () => {
       for (const name of ['BoxTheme', 'DartTheme']) {
         const { config } = await migrate(input({ theme: { name } }), client);

@@ -1,4 +1,5 @@
 import type { Extent, Json, WabWidget } from '../types.ts';
+import { analysis, geoprocessing } from './analysis.ts';
 import { MAP_DATA_SOURCE_ID, type AppBuilder } from './app-builder.ts';
 import {
   chart,
@@ -558,6 +559,7 @@ export const widgetConverters: Record<string, WidgetConverter> = {
       padding: { number: [10], unit: 'px' },
     }),
   AddData: simple('widgets/common/add-data/'),
+  Analysis: analysis,
   AttributeTable: attributeTable,
   BasemapGallery: (config, label, { app }) => {
     if (list(obj(config.basemapGallery).basemaps).length > 0)
@@ -617,6 +619,7 @@ export const widgetConverters: Record<string, WidgetConverter> = {
   }),
   Edit: edit,
   Filter: filter,
+  Geoprocessing: geoprocessing,
   GroupFilter: groupFilter,
   Infographic: infographic,
   InfoSummary: infoSummary,
@@ -687,13 +690,11 @@ export const widgetConverters: Record<string, WidgetConverter> = {
 
 /** What to use by hand for widgets that are not converted. */
 export const MANUAL_REPLACEMENTS: Record<string, string> = {
-  Analysis: 'Analysis widget',
   BusinessAnalyst: 'Business Analyst widget',
   DistanceAndDirection: 'Draw widget, with its measurements',
   DistrictLookup: 'Near Me widget',
   ElevationProfile: 'Elevation Profile widget',
   GeoLookup: 'Near Me widget',
-  Geoprocessing: 'Analysis widget with a custom tool',
   IncidentAnalysis: 'Near Me widget',
   PublicNotification: 'Near Me widget, which exports its results to CSV',
   RelatedTableCharts: 'Chart widget',

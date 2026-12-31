@@ -1,10 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import type { ArcGisClient } from './arcgis/client.ts';
 import { convertExpression, convertOperator } from './convert/expression.ts';
+import { plainText } from './convert/helpers.ts';
 import type { ResolvedInput } from './input.ts';
 import { describeInput } from './input.ts';
 import { MigrationLog } from './log.ts';
-import { migrate, plainText, readableOn } from './migrate.ts';
+import { migrate, readableOn } from './migrate.ts';
 import type { ExbConfig, ExbWidget, Json, WabConfig, WabPosition, WabWidget } from './types.ts';
 
 const PARCELS = 'https://example.com/arcgis/rest/services/Parcels/MapServer';
@@ -221,13 +222,12 @@ describe('migrate', () => {
   });
 
   it('reports what it does not convert, with what to use instead', async () => {
-    const { report } = await migrate(input(pool('Geoprocessing', {}, { label: 'Buffer' })), client);
+    const { report } = await migrate(input(pool('IncidentAnalysis', {}, { label: 'Buffer' })), client);
     expect(report.issues).toContainEqual({
       level: 'unsupported',
       scope: 'widget',
       subject: 'Buffer',
-      message:
-        'The Geoprocessing widget is not converted. Add it by hand: Analysis widget with a custom tool.',
+      message: 'The IncidentAnalysis widget is not converted. Add it by hand: Near Me widget.',
     });
   });
 
@@ -335,12 +335,12 @@ describe('migrate', () => {
   it('records what happened, with what each widget became', async () => {
     const seen: string[] = [];
     const log = new MigrationLog(({ level, message }) => seen.push(`${level} ${message}`));
-    const widgets = ['Legend', 'Geoprocessing'].map((name) => ({ name, uri: `widgets/${name}/Widget` }));
+    const widgets = ['Legend', 'IncidentAnalysis'].map((name) => ({ name, uri: `widgets/${name}/Widget` }));
     const { report } = await migrate(input({ widgetPool: { widgets } }), client, log);
     expect(report.converted).toEqual([{ name: 'Legend', label: 'Legend', result: 'Legend' }]);
     expect(seen[0]).toContain('App "Parcels"');
     expect(seen).toContain('done Legend (Legend) → Legend');
-    expect(seen.at(-1)).toMatch(/^unsupported Geoprocessing:/);
+    expect(seen.at(-1)).toMatch(/^unsupported Incident Analysis:/);
     expect(log.toText().trim().split('\n')).toHaveLength(seen.length);
   });
 

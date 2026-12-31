@@ -9,4 +9,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - Converts Web AppBuilder apps from ArcGIS Online, ArcGIS Enterprise, the Developer Edition or a local folder to an Experience Builder 1.22 configuration, with a migration report.
 - Header, splash window, map tools and widget controller, with 18 widgets and their main settings.
 - Keeps the layout and colors of the ten Web AppBuilder themes, including the grid of Dashboard and the position of the buttons, search and tools over the map.
+- Infographic, Chart, Near Me, Screening, Situation Awareness, Edit, Smart Editor, Batch Attribute Editor, Group Filter, Summary, Info Summary, Time Slider and Coordinate Conversion.
+- Tabs for the widgets that shared a cell of the Dashboard theme.
+- A page to convert an app from its link in the browser.
+- A log of each migration, `migration-log.txt`, and the list of migrated widgets in the report.
 - `wab2exb` command-line interface and a TypeScript API.

@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { HttpArcGisClient } from './client.ts';
+import { HttpArcGisClient, type RequestRecord } from './client.ts';
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -28,5 +28,22 @@ describe('HttpArcGisClient', () => {
     await client.getJson('http://example.com/data');
     expect(urls[0]).toMatch(/^https:\/\/services\.arcgis\.com\/.*token=secret/);
     expect(urls[1]).not.toContain('token');
+  });
+
+  it('asks once for each address and stops waiting for servers that do not answer', async () => {
+    const urls: string[] = [];
+    const fetchImpl: typeof fetch = (input) => {
+      urls.push(String(input));
+      return Promise.reject(new DOMException('Too slow', 'TimeoutError'));
+    };
+    const records: RequestRecord[] = [];
+    const client = new HttpArcGisClient({ fetch: fetchImpl, onRequest: (record) => records.push(record) });
+    for (const layer of [0, 0, 1])
+      await expect(client.getJson(`https://example.com/${layer}`)).rejects.toThrow();
+    expect(urls).toHaveLength(1);
+    expect(records.map(({ error }) => error)).toEqual([
+      'Request failed: Too slow',
+      'The server did not answer before',
+    ]);
   });
 });

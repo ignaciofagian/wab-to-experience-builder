@@ -1,42 +1,31 @@
 import type { Extent, Json, WabWidget } from '../types.ts';
-import { MAP_DATA_SOURCE_ID, MAP_WIDGET_ID, type AppBuilder } from './app-builder.ts';
+import { MAP_DATA_SOURCE_ID, type AppBuilder } from './app-builder.ts';
+import {
+  chart,
+  coordinateConversion,
+  edit,
+  groupFilter,
+  infoSummary,
+  nearMe,
+  summary,
+  timeline,
+} from './data-widgets.ts';
 import { convertExpression, type WabExpression } from './expression.ts';
-import { convertHtml } from './html.ts';
+import {
+  addHtml,
+  layerViewId,
+  list,
+  MAP_VIEW_ID,
+  obj,
+  text,
+  useMap,
+  type WidgetConverter,
+} from './helpers.ts';
+import { infographic } from './infographic.ts';
 import { convertSearch } from './search.ts';
-
-export interface WidgetContext {
-  app: AppBuilder;
-  title: string;
-  /** Replaces `${itemId}` and relative paths in links to images of the app. */
-  assetUrl: (url: string) => string;
-}
-
-/** Turns one Web AppBuilder widget into an Experience Builder widget; returns its id, or nothing when dropped. */
-type WidgetConverter = (
-  config: Json,
-  label: string,
-  context: WidgetContext,
-) => string | undefined | Promise<string | undefined>;
-
-const useMap = { useMapWidgetIds: [MAP_WIDGET_ID] };
-
-const obj = (value: unknown): Json => (value && typeof value === 'object' ? (value as Json) : {});
-const list = (value: unknown): Json[] => (Array.isArray(value) ? value.map(obj) : []);
-const text = (value: unknown): string | undefined =>
-  typeof value === 'string' && value.trim() ? value : undefined;
 
 export function widgetName(widget: WabWidget): string {
   return widget.name ?? /widgets\/([^/]+)\//.exec(widget.uri ?? '')?.[1] ?? 'Unknown';
-}
-
-/** Adds a text widget with the HTML of the original app. */
-export function addHtml(context: WidgetContext, label: string, html: string, style?: Json): string {
-  return context.app.addWidget({
-    uri: 'widgets/common/text/',
-    label,
-    config: { text: convertHtml(html, context.assetUrl), style: { verticalAlign: 'start', wrap: true } },
-    ...(style ? { style } : {}),
-  });
 }
 
 const filter: WidgetConverter = async (config, label, { app }) => {
@@ -183,7 +172,6 @@ const layerList: WidgetConverter = (config, label, { app }) => {
   const hidden = Object.entries(obj(config.layerOptions))
     .filter(([, options]) => obj(options).display === false)
     .flatMap(([id]) => app.mapLayerPath(id) ?? []);
-  const view = `${MAP_WIDGET_ID}-${MAP_DATA_SOURCE_ID}`;
   return app.addWidget({
     uri: 'widgets/arcgis/map-layers/',
     label,
@@ -198,10 +186,7 @@ const layerList: WidgetConverter = (config, label, { app }) => {
       customizeLayerOptions:
         hidden.length > 0
           ? {
-              [view]: {
-                isEnabled: true,
-                hiddenJimuLayerViewIds: hidden.map((id) => `${MAP_WIDGET_ID}-${id}`),
-              },
+              [MAP_VIEW_ID]: { isEnabled: true, hiddenJimuLayerViewIds: hidden.map(layerViewId) },
             }
           : {},
     },
@@ -237,7 +222,7 @@ const bookmark: WidgetConverter = (config, label, { app }) => {
       },
       graphics: [],
       showFlag: true,
-      mapViewId: `${MAP_WIDGET_ID}-${MAP_DATA_SOURCE_ID}`,
+      mapViewId: MAP_VIEW_ID,
       mapDataSourceId: MAP_DATA_SOURCE_ID,
       layersConfig: {},
       layoutName: '',
@@ -388,10 +373,7 @@ const swipe: WidgetConverter = (config, label, { app }) => {
       swipeStyle: config.style === 'horizontal' ? 'SIMPLE_VERTICAL' : 'SIMPLE_HORIZONTAL',
       swipeMode: 'SWIPE_BETWEEN_LAYERS_OF_ONE_MAP',
       swipeMapViewList: {
-        [`${MAP_WIDGET_ID}-${MAP_DATA_SOURCE_ID}`]: {
-          leadingLayersId: paths.map((path) => `${MAP_WIDGET_ID}-${path}`),
-          trailingLayersId: [],
-        },
+        [MAP_VIEW_ID]: { leadingLayersId: paths.map(layerViewId), trailingLayersId: [] },
       },
       styleConfig: { defaultActivation: true },
     },
@@ -399,19 +381,37 @@ const swipe: WidgetConverter = (config, label, { app }) => {
   });
 };
 
-const attributeTable: WidgetConverter = (config, label, { app }) => {
-  if (list(config.layerInfos).some((layer) => layer.show === false))
-    app.report.warn(
-      'widget',
-      label,
-      'It lists every layer of the map, including those hidden in the original table.',
-    );
+/** Data source paths of the layers with these ids that are in the web map. */
+async function pathsOf(app: AppBuilder, ids: readonly unknown[]): Promise<string[]> {
+  const paths = await Promise.all(ids.map((id) => app.pathInMap(String(id))));
+  return paths.flatMap((path) => path ?? []);
+}
+
+const attributeTable: WidgetConverter = async (config, label, { app }) => {
+  const layers = list(config.layerInfos);
+  const shown = layers.filter((layer) => layer.show !== false);
+  const paths =
+    shown.length < layers.length
+      ? await pathsOf(
+          app,
+          shown.map(({ id }) => id),
+        )
+      : [];
   return app.addWidget({
     uri: 'widgets/common/table/',
     label,
     config: {
       layersConfig: [],
-      mapViewsConfig: {},
+      mapViewsConfig:
+        paths.length > 0
+          ? {
+              [MAP_VIEW_ID]: {
+                customizeLayers: true,
+                customJimuLayerViewIds: paths.map(layerViewId),
+                layersConfig: [],
+              },
+            }
+          : {},
       tableMode: 'MAP',
       arrangeType: 'TABS',
       pagingStyle: 'SCROLL',
@@ -508,7 +508,9 @@ export const widgetConverters: Record<string, WidgetConverter> = {
       ...useMap,
     });
   },
+  BatchAttributeEditor: edit,
   Bookmark: bookmark,
+  Chart: chart,
   Coordinate: simple('widgets/arcgis/coordinates/', {
     coordinateSystem: [
       {
@@ -526,6 +528,7 @@ export const widgetConverters: Record<string, WidgetConverter> = {
     displayOrder: 'XY',
     widgetStyle: 'CLASSIC',
   }),
+  CoordinateConversion: coordinateConversion,
   Directions: simple(
     'widgets/arcgis/directions/',
     {},
@@ -547,25 +550,49 @@ export const widgetConverters: Record<string, WidgetConverter> = {
     measurementsUnitsInfos: [],
     drawingElevationMode3D: 'on-the-ground',
   }),
+  Edit: edit,
   Filter: filter,
+  GroupFilter: groupFilter,
+  Infographic: infographic,
+  InfoSummary: infoSummary,
   LayerList: layerList,
-  Legend: (config, label, { app }) => {
-    if (Object.values(obj(config.layerState)).some((state) => obj(state).selected === false))
-      app.report.warn(
-        'widget',
-        label,
-        'It shows every layer of the map, including those hidden in the original legend.',
-      );
+  Legend: async (config, label, { app }) => {
+    const states = Object.entries(obj(config.layerState));
+    const hidden = states.filter(([, state]) => obj(state).selected === false).map(([id]) => id);
+    const lost = await pathsOf(app, hidden);
+    const isHidden = (path: string): boolean =>
+      lost.some((one) => path === one || path.startsWith(`${one}-`));
+    const layers =
+      lost.length > 0
+        ? {
+            [MAP_VIEW_ID]: {
+              isEnabled: true,
+              hiddenJimuLayerViewIds: [],
+              // The legend lists only the layers named here.
+              showJimuLayerViewIds: app
+                .layerPaths()
+                .filter((path) => !isHidden(path))
+                .map(layerViewId),
+              showRuntimeAddedLayers: true,
+            },
+          }
+        : {};
     return app.addWidget({
       uri: 'widgets/arcgis/legend/',
       label,
-      config: { cardStyle: false, showBaseMap: config.showLegendForBasemap === true },
+      config: {
+        cardStyle: false,
+        showBaseMap: config.showLegendForBasemap === true,
+        customizeLayerOptions: layers,
+      },
       ...useMap,
     });
   },
   Measurement: measurement,
+  NearMe: nearMe,
   Print: print,
   Query: query,
+  Screening: nearMe,
   Search: (config, label, { app }) => convertSearch(config, label, app),
   Select: simple('widgets/common/select/', {
     useMap: true,
@@ -580,27 +607,26 @@ export const widgetConverters: Record<string, WidgetConverter> = {
     },
   }),
   Share: share,
+  SituationAwareness: nearMe,
+  SmartEditor: edit,
+  Summary: summary,
   Swipe: swipe,
+  TimeSlider: timeline,
 };
 
 /** What to use by hand for widgets that are not converted. */
 export const MANUAL_REPLACEMENTS: Record<string, string> = {
   Analysis: 'Analysis widget',
-  BatchAttributeEditor: 'Edit widget',
-  Chart: 'Chart widget',
-  CoordinateConversion: 'Coordinate Conversion widget',
-  Edit: 'Edit widget',
+  BusinessAnalyst: 'Business Analyst widget',
+  DistanceAndDirection: 'Draw widget, with its measurements',
+  DistrictLookup: 'Near Me widget',
+  ElevationProfile: 'Elevation Profile widget',
+  GeoLookup: 'Near Me widget',
   Geoprocessing: 'Analysis widget with a custom tool',
-  GroupFilter: 'Filter widget',
-  Infographic: 'Chart or Text widget with dynamic content',
-  InfoSummary: 'List or Feature Info widget',
-  NearMe: 'Near Me widget',
+  IncidentAnalysis: 'Near Me widget',
+  PublicNotification: 'Near Me widget, which exports its results to CSV',
   RelatedTableCharts: 'Chart widget',
   ReviewerDashboard: 'Chart widget',
-  Screening: 'Near Me widget, with its report option',
-  SituationAwareness: 'Near Me widget',
-  SmartEditor: 'Edit widget',
-  Summary: 'Text widget with statistics',
   Survey123: 'Survey widget',
-  TimeSlider: 'Timeline widget',
+  UrlButton: 'Button widget',
 };

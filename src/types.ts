@@ -51,6 +51,8 @@ export interface WabConfig {
   widgetOnScreen?: WabWidgetSet;
   widgetPool?: WabWidgetSet;
   titleColor?: string;
+  /** Data sources shared by several widgets. */
+  dataSource?: { dataSources?: Record<string, Json> };
   /** Grid of the Dashboard theme. */
   layoutDefinition?: { layout?: { config?: { content?: GridNode[] } } };
 }
@@ -79,6 +81,7 @@ export interface DataSourceRef {
   dataSourceId: string;
   mainDataSourceId: string;
   rootDataSourceId?: string;
+  dataViewId?: string;
   fields?: string[];
 }
 
@@ -90,6 +93,8 @@ export interface ExbWidget {
   config: Json;
   useMapWidgetIds?: string[];
   useDataSources?: DataSourceRef[];
+  useDataSourcesEnabled?: boolean;
+  enableDataAction?: boolean;
   outputDataSources?: string[];
   useUtilities?: Array<{ utilityId: string }>;
   layouts?: Record<string, { LARGE: string }>;
@@ -98,8 +103,9 @@ export interface ExbWidget {
 }
 
 export interface LayoutItem {
-  type: 'WIDGET';
-  widgetId: string;
+  type: 'WIDGET' | 'SECTION';
+  widgetId?: string;
+  sectionId?: string;
   bbox: Partial<Record<'left' | 'right' | 'top' | 'bottom' | 'width' | 'height', string>>;
   setting?: Json;
 }
@@ -127,9 +133,10 @@ export interface ExbConfig {
   controllerPanels: Record<string, Json>;
   dataSources: Record<string, Json>;
   utilities: Record<string, Json>;
-  views: Json;
-  sections: Json;
-  messageConfigs: Json;
+  views: Record<string, Json>;
+  /** Areas that show one of their views at a time. */
+  sections: Record<string, Json>;
+  messageConfigs: Record<string, Json>;
   widgetsManifest: Json;
   forBuilderAttributes: Json;
   attributes: Json;

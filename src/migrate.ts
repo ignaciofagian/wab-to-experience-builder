@@ -2,6 +2,7 @@ import type { ArcGisClient } from './arcgis/client.ts';
 import { AppBuilder, EXB_VERSION, MAP_DATA_SOURCE_ID, MAP_WIDGET_ID } from './convert/app-builder.ts';
 import {
   addController,
+  addTabs,
   background,
   buttonRows,
   fill,
@@ -13,14 +14,10 @@ import {
   type MapButton,
 } from './convert/arrangement.ts';
 import { themeColor, themeDesign } from './convert/themes.ts';
-import {
-  addHtml,
-  MANUAL_REPLACEMENTS,
-  widgetConverters,
-  widgetName,
-  type WidgetContext,
-} from './convert/widgets.ts';
+import { addHtml, addImage, escapeHtml, type WidgetContext } from './convert/helpers.ts';
+import { MANUAL_REPLACEMENTS, widgetConverters, widgetName } from './convert/widgets.ts';
 import type { ResolvedInput } from './input.ts';
+import type { MigrationLog } from './log.ts';
 import { MigrationReport } from './report.ts';
 import type { ExbConfig, Json, ExbWidget, LayoutItem, WabConfig, WabPosition, WabWidget } from './types.ts';
 
@@ -40,12 +37,6 @@ const MAP_TOOLS: Record<string, string> = {
   Scalebar: 'canScaleBar',
   ZoomSlider: 'canZoom',
 };
-
-const escapeHtml = (value: string): string =>
-  value.replace(
-    /[&<>"]/g,
-    (char) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[char] ?? char,
-  );
 
 /** Titles may carry HTML, which is dropped along with the entities it needs. */
 export function plainText(value: string | undefined): string {
@@ -95,15 +86,31 @@ function withOpacity(color: string, opacity: number): string {
   return `${color}${alpha.toString(16).padStart(2, '0')}`;
 }
 
+function widgetLabel(widget: WabWidget): string {
+  return widget.label?.trim() || widgetName(widget).replace(/([a-z])([A-Z])/g, '$1 $2');
+}
+
+/** Readable name of a widget of Experience Builder: `widgets/arcgis/near-me/` is Near Me. */
+function widgetKind(uri = ''): string {
+  if (uri === 'widgets/layout/fixed/') return 'Fixed Panel';
+  const words = uri.split('/').filter(Boolean).at(-1)?.split('-') ?? [];
+  return words.map((word) => word.charAt(0).toUpperCase() + word.slice(1)).join(' ');
+}
+
 const TOP_LEFT = { left: false, right: true, top: false, bottom: true };
 
 /** Writes an Experience Builder app equivalent to a Web AppBuilder app. */
-export async function migrate(input: ResolvedInput, client: ArcGisClient): Promise<MigrationResult> {
+export async function migrate(
+  input: ResolvedInput,
+  client: ArcGisClient,
+  log?: MigrationLog,
+): Promise<MigrationResult> {
   const { app: source, portalUrl, appItemId } = input;
-  const report = new MigrationReport();
+  const report = new MigrationReport(log);
   const app = new AppBuilder(client, report, input.webMap);
   const title = plainText(source.title) || 'Web AppBuilder app';
   const theme = source.theme?.name ?? 'FoldableTheme';
+  log?.add('info', `App "${title}" with the ${theme.replace(/Theme$/, '')} theme, from ${input.source}`);
 
   if (source.map?.['3D'])
     throw new Error('The app shows a web scene. Only apps with a 2D web map can be migrated.');
@@ -111,13 +118,14 @@ export async function migrate(input: ResolvedInput, client: ArcGisClient): Promi
     report.warn(
       'map',
       'Web map',
-      `The web map could not be read (${input.webMapError}): layers used by widgets were not checked. Use --token for secured content.`,
+      `The web map could not be read (${input.webMapError}): layers used by widgets were not checked. Use a token for secured content.`,
     );
   }
 
   const context: WidgetContext = {
     app,
     title,
+    dataSources: source.dataSource?.dataSources ?? {},
     assetUrl: (url) => {
       const known = url.replace(/\$\{(itemId|appId)\}/g, appItemId ?? '');
       if (/^(https?:|data:)/i.test(known)) return known;
@@ -153,7 +161,7 @@ export async function migrate(input: ResolvedInput, client: ArcGisClient): Promi
 
   const convert = async (widget: WabWidget): Promise<string | undefined> => {
     const name = widgetName(widget);
-    const label = widget.label?.trim() || name.replace(/([a-z])([A-Z])/g, '$1 $2');
+    const label = widgetLabel(widget);
     const converter = widgetConverters[name];
     if (!converter) {
       const manual = MANUAL_REPLACEMENTS[name];
@@ -163,9 +171,11 @@ export async function migrate(input: ResolvedInput, client: ArcGisClient): Promi
     }
     const config = widget.config && typeof widget.config === 'object' ? widget.config : {};
     try {
+      if (name !== 'AttributeTable') await app.readLayers(config);
       const id = await converter(config, label, context);
       const icon = id && ownIcon(widget.icon, context);
       if (id && icon) app.widgets[id] = { ...app.widgets[id], icon } as ExbWidget;
+      if (id) report.done(name, label, widgetKind(app.widgets[id]?.uri));
       return id;
     } catch (error) {
       report.unsupported('widget', label, `Conversion failed: ${(error as Error).message}`);
@@ -178,6 +188,7 @@ export async function migrate(input: ResolvedInput, client: ArcGisClient): Promi
     // These two have a place of their own in the Map widget.
     if (!tools[tool] && !['canScaleBar', 'canOverviewMap'].includes(tool))
       toolPlaces.push({ name: tool.replace(/^can/, ''), position: widget.position ?? {} });
+    if (!tools[tool]) report.done(widgetName(widget), widgetLabel(widget), 'Tool of the map');
     tools[tool] = true;
     return true;
   };
@@ -449,6 +460,7 @@ export async function migrate(input: ResolvedInput, client: ArcGisClient): Promi
   }
 
   const docked = await dockWidgets(source, convert, color, context);
+  app.applyExtentRules();
   const themeName = theme.replace(/Theme$/, '');
   if (['Launchpad', 'Dart', 'Box'].includes(themeName))
     report.info(
@@ -538,9 +550,9 @@ export async function migrate(input: ResolvedInput, client: ArcGisClient): Promi
     controllerPanels,
     dataSources: app.dataSources,
     utilities: app.utilities,
-    views: {},
-    sections: {},
-    messageConfigs: {},
+    views: app.views,
+    sections: app.sections,
+    messageConfigs: app.messageConfigs,
     widgetsManifest: {},
     forBuilderAttributes: { lockLayout: false },
     attributes: { portalUrl, title },
@@ -589,13 +601,6 @@ async function dockWidgets(
     if (widgets.length > 0) cells.set(group.id ?? '', widgets);
   }
   if (cells.size === 0) return { items };
-  if (groups.some((group) => cells.has(group.id ?? '') && (group.widgets?.length ?? 0) > 1))
-    app.report.info(
-      'app',
-      'Docked widgets',
-      'Widgets that shared a cell as tabs are shown one below the other.',
-    );
-
   const titleColor = readableOn(color);
   const addCell = (
     left: string,
@@ -615,7 +620,30 @@ async function dockWidgets(
     app.addStyle(title, heading);
     const body = { left, top: `calc(${top} + 30px)`, width, height: `calc(${height} - 30px)` };
     items.push(place(id, body, TOP_LEFT));
-    app.addStyle(id, background('#ffffff'));
+    if (!app.widgets[id]?.style?.background) app.addStyle(id, background('#ffffff'));
+  };
+
+  /** Widgets that shared a cell are shown in tabs, as they were. */
+  const addCells = (
+    left: string,
+    top: string,
+    width: string,
+    height: string,
+    widgets: ReadonlyArray<{ id: string; label: string }>,
+  ): void => {
+    const [first, second] = widgets;
+    if (!first) return;
+    if (!second) {
+      addCell(left, top, width, height, first.id, first.label);
+      return;
+    }
+    const { tabs, section } = addTabs(app, widgets, color, titleColor);
+    items.push(place(tabs, { left, top, width, height: '30px' }, TOP_LEFT));
+    const body = { left, top: `calc(${top} + 30px)`, width, height: `calc(${height} - 30px)` };
+    const { setting } = place('', body, TOP_LEFT);
+    items.push({ type: 'SECTION', sectionId: section, bbox: body, ...(setting ? { setting } : {}) });
+    for (const { id } of widgets)
+      if (!app.widgets[id]?.style?.background) app.addStyle(id, background('#ffffff'));
   };
 
   const grid = source.layoutDefinition?.layout?.config?.content;
@@ -638,23 +666,16 @@ async function dockWidgets(
         map = place('', mapBox, TOP_LEFT);
         continue;
       }
-      const widgets = cells.get(cell.id) ?? [];
-      widgets.forEach(({ id, label }, index) => {
-        const top = percent(cell.top + (cell.height * index) / widgets.length);
-        const height = `${percent(cell.height / widgets.length)} - 4px`;
-        addCell(box.left, top, box.width, height, id, label);
-      });
+      const height = `${percent(cell.height)} - 4px`;
+      addCells(box.left, percent(cell.top), box.width, height, cells.get(cell.id) ?? []);
     }
     return { ...(map ? { map } : {}), items };
   }
 
   const [first] = groups.filter((group) => cells.has(group.id ?? ''));
   const { left, width = 360 } = first?.panel?.position ?? {};
-  const all = [...cells.values()].flat();
   const x = left === undefined ? `calc(100% - ${width}px)` : '0px';
-  all.forEach(({ id, label }, index) => {
-    addCell(x, `${(100 * index) / all.length}%`, `${width}px`, `${100 / all.length}%`, id, label);
-  });
+  addCells(x, '0%', `${width}px`, '100%', [...cells.values()].flat());
   return { map: fill('', left === undefined ? { right: `${width}px` } : { left: `${width}px` }), items };
 }
 
@@ -664,23 +685,7 @@ const textWidth = (text: string, size: number): number => Math.ceil(text.length 
 function addLogo(source: WabConfig, title: string, context: WidgetContext): string | undefined {
   // `images/app-logo.png` is the logo every new app gets, not one the author chose.
   if (!source.logo || source.logo === 'images/app-logo.png') return undefined;
-  const url = context.assetUrl(source.logo);
-  return context.app.addWidget({
-    uri: 'widgets/common/image/',
-    label: 'Logo',
-    config: {
-      functionConfig: {
-        altText: title,
-        toolTip: '',
-        linkParam: {},
-        scale: 'Fit',
-        imageFillMode: 'FIT',
-        imageParam: { url, originalUrl: url, imgSourceType: 'BY_URL' },
-        imageDisplayQualityMode: 'ORIGINAL',
-      },
-      styleConfig: {},
-    },
-  });
+  return addImage(context, 'Logo', source.logo, title);
 }
 
 /** Titles keep the font, size and color the author gave them. */
@@ -705,7 +710,7 @@ const headingHtml = (source: WabConfig, title: string, color: string, size: numb
 function linksHtml(source: WabConfig, color: string): { html: string; width: number } | undefined {
   const links = (source.links ?? []).filter((link) => /^https?:/i.test(link.url ?? ''));
   if (links.length === 0) return undefined;
-  const labels = links.map((link) => link.label?.trim() || link.url || '');
+  const labels = links.map((link) => plainText(link.label) || link.url || '');
   const anchors = links.map(
     (link, index) =>
       `<a href="${escapeHtml(link.url ?? '')}" target="_blank" rel="noopener noreferrer">` +
@@ -830,6 +835,7 @@ function addSplash(widget: WabWidget, context: WidgetContext): void {
   const html = addHtml(context, 'Splash text', readable);
   const layout = app.addLayout([fill(html, { left: '16px', right: '16px', top: '16px', bottom: '8px' })]);
   const id = app.nextId('dialog');
+  app.report.done('Splash', widgetLabel(widget), 'Splash window');
   app.dialogs[id] = {
     id,
     mode: 'FIXED',

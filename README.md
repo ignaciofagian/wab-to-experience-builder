@@ -2,7 +2,7 @@
 
 Converts [ArcGIS Web AppBuilder](https://doc.arcgis.com/en/web-appbuilder/) apps to [ArcGIS Experience Builder](https://doc.arcgis.com/en/experience-builder/) configurations.
 
-Esri is retiring Web AppBuilder and its apps have to be rebuilt by hand. This tool writes a first version of the new app, with the same web map, header, widgets and settings, and a report of what is left to do.
+Esri is retiring Web AppBuilder and its apps have to be rebuilt by hand. This tool writes a first version of the new app, with the same web map, header, widgets and settings, a report of what is left to do and a log of the migration.
 
 > **Beta.** Review every converted app before publishing it.
 
@@ -14,6 +14,23 @@ It needs [Node.js](https://nodejs.org) 22.18 or later and [pnpm](https://pnpm.io
 git clone https://github.com/ignaciofagian/wab-to-experience-builder.git
 cd wab-to-experience-builder
 pnpm install
+```
+
+### In the browser
+
+```sh
+pnpm web
+```
+
+Paste the link of the app and press **Convert**. The page shows the log while it works, then the report, and lets you download the new `config.json`. Everything runs in the browser: there is no server.
+
+`pnpm build:web` writes the page to `dist-web/`, ready for any static web server. A link to it can carry the app: `?app=<link or item id>`.
+
+Some ArcGIS Enterprise portals do not let other pages read them. Use the command line for those.
+
+### On the command line
+
+```sh
 pnpm cli "https://www.arcgis.com/apps/webappviewer/index.html?id=<app id>"
 ```
 
@@ -25,10 +42,11 @@ The input can be:
 
 For an app that is not public, set an ArcGIS token in `ARCGIS_TOKEN`. It is sent only to the hosts of that portal and never written to the output.
 
-Two files are written to `out/<app title>/`:
+Three files are written to `out/<app title>/`:
 
 - `config.json`, the Experience Builder app,
-- `migration-report.md`, what was not converted and what works differently.
+- `migration-report.md`, what each widget became, what was not converted and what works differently,
+- `migration-log.txt`, every step and request of the migration, with its time and its error if it failed. Add `--verbose` to see it while it works.
 
 ### Open the result in Experience Builder Developer Edition
 
@@ -41,20 +59,28 @@ These steps have not been tested yet; converted apps have only been opened in th
 
 ## What is converted
 
-| Web AppBuilder                                                                           | Experience Builder                             |
-| ---------------------------------------------------------------------------------------- | ---------------------------------------------- |
-| Web map and initial extent                                                               | Map widget                                     |
-| Title, subtitle, logo, links and color                                                   | Header and theme color                         |
-| Zoom, Home, My Location, Scalebar, Overview Map, Full Screen, Extent Navigate            | Tools of the Map widget                        |
-| Widgets of the header or the panel                                                       | Widget Controller                              |
-| Splash                                                                                   | Splash window                                  |
-| About                                                                                    | Text                                           |
-| Search, with its own locators and layers                                                 | Search                                         |
-| Filter and Query, with their conditions and the values asked to the reader               | Filter and Query                               |
-| Layer List, with its hidden layers                                                       | Map Layers                                     |
-| Print, with the templates of its service                                                 | Print                                          |
-| Bookmark, Swipe, Measurement, Share                                                      | The widget of the same name, with its settings |
-| Add Data, Attribute Table, Basemap Gallery, Coordinate, Directions, Draw, Legend, Select | The equivalent widget, with default settings   |
+| Web AppBuilder                                                                           | Experience Builder                                 |
+| ---------------------------------------------------------------------------------------- | -------------------------------------------------- |
+| Web map and initial extent                                                               | Map widget                                         |
+| Title, subtitle, logo, links and color                                                   | Header and theme color                             |
+| Zoom, Home, My Location, Scalebar, Overview Map, Full Screen, Extent Navigate            | Tools of the Map widget                            |
+| Widgets of the header or the panel                                                       | Widget Controller                                  |
+| Splash                                                                                   | Splash window                                      |
+| About                                                                                    | Text                                               |
+| Search, with its own locators and layers                                                 | Search                                             |
+| Filter and Query, with their conditions and the values asked to the reader               | Filter and Query                                   |
+| Layer List, with its hidden layers                                                       | Map Layers                                         |
+| Print, with the templates of its service                                                 | Print                                              |
+| Infographic, with its texts, images, numbers, gauges and charts                          | A panel with the same cells: Text, Image and Chart |
+| Chart, with its filters and colors                                                       | Chart, in tabs when there are several              |
+| Near Me, Screening, Situation Awareness                                                  | Near Me                                            |
+| Edit, Smart Editor, Batch Attribute Editor                                               | Edit                                               |
+| Group Filter                                                                             | Filter                                             |
+| Summary                                                                                  | Text with the statistics of the layer              |
+| Info Summary                                                                             | Table with the features in view                    |
+| Time Slider, Coordinate Conversion                                                       | Timeline, Coordinate Conversion                    |
+| Bookmark, Swipe, Measurement, Share                                                      | The widget of the same name, with its settings     |
+| Add Data, Attribute Table, Basemap Gallery, Coordinate, Directions, Draw, Legend, Select | The equivalent widget, with default settings       |
 
 ### Themes
 
@@ -71,12 +97,14 @@ The new app keeps the layout and the colors of its theme:
 | Box                   | Colored box with the title and the buttons, in its corner                    |
 | Billboard, Pocket     | Buttons and search over the map                                              |
 
-Not converted yet: Analysis, Chart, Edit, Geoprocessing, Group Filter, Infographic, Info Summary, Near Me, Screening, Smart Editor, Summary, Time Slider and custom widgets. The report names each one and the widget that can replace it.
+Not converted yet: Analysis, Distance and Direction, Geoprocessing, Grid Overlay, Public Notification, Related Table Charts, other less common widgets and custom ones. The report names each one and the widget that can replace it.
 
 Also different:
 
 - Buttons are drawn by the widget controller, so their icons and animations are those of Experience Builder. Images chosen by the author are kept.
-- In the Dashboard theme, widgets that shared a cell as tabs are shown one below the other. Cells whose widgets are not converted give their space to the others.
+- In the Dashboard theme, cells whose widgets are not converted give their space to the others.
+- Widgets that offered several kinds of chart for the same data show the first one.
+- Rules of Smart Editor, such as fields that depend on others, and presets have to be set again.
 - Only the large screen layout is written. Experience Builder derives the others from it.
 - Filters by relative dates ("in the last 30 days") and spatial filters of queries have to be set again.
 - Apps with a 3D web scene are not supported.

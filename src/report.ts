@@ -1,3 +1,5 @@
+import type { LogLevel, MigrationLog } from './log.ts';
+
 export type IssueLevel = 'info' | 'warning' | 'unsupported';
 
 export type IssueScope = 'app' | 'map' | 'widget';
@@ -10,20 +12,44 @@ export interface MigrationIssue {
   message: string;
 }
 
-/** Collects everything that could not be migrated 1:1, so users know what to review. */
+/** What a widget of the original app became. */
+export interface ConvertedWidget {
+  name: string;
+  label: string;
+  result: string;
+}
+
+/** Collects what was migrated and everything that could not be migrated 1:1, so users know what to review. */
 export class MigrationReport {
   readonly issues: MigrationIssue[] = [];
+  readonly converted: ConvertedWidget[] = [];
+  private readonly log: MigrationLog | undefined;
+
+  constructor(log?: MigrationLog) {
+    this.log = log;
+  }
+
+  done(name: string, label: string, result: string): void {
+    this.converted.push({ name, label, result });
+    this.log?.add('done', `${label} (${name}) → ${result}`);
+  }
 
   info(scope: IssueScope, subject: string, message: string): void {
-    this.issues.push({ level: 'info', scope, subject, message });
+    this.add({ level: 'info', scope, subject, message });
   }
 
   warn(scope: IssueScope, subject: string, message: string): void {
-    this.issues.push({ level: 'warning', scope, subject, message });
+    this.add({ level: 'warning', scope, subject, message });
   }
 
   unsupported(scope: IssueScope, subject: string, message: string): void {
-    this.issues.push({ level: 'unsupported', scope, subject, message });
+    this.add({ level: 'unsupported', scope, subject, message });
+  }
+
+  private add(issue: MigrationIssue): void {
+    this.issues.push(issue);
+    const level: LogLevel = issue.level;
+    this.log?.add(level, `${issue.subject}: ${issue.message}`);
   }
 
   count(level: IssueLevel): number {
@@ -38,7 +64,7 @@ export interface ReportSummary {
   widgets: number;
 }
 
-const LEVEL_TITLES: Record<IssueLevel, string> = {
+export const LEVEL_TITLES: Record<IssueLevel, string> = {
   unsupported: 'Not migrated',
   warning: 'Migrated with differences',
   info: 'Notes',
@@ -54,6 +80,7 @@ export function reportToMarkdown(report: MigrationReport, summary: ReportSummary
     '',
     `- Source: ${summary.source}`,
     `- Generated: ${summary.generatedAt}`,
+    `- Widgets migrated: ${report.converted.length}`,
     `- Widgets created: ${summary.widgets}`,
     `- Not migrated: ${report.count('unsupported')} · With differences: ${report.count('warning')} · Notes: ${report.count('info')}`,
     '',
@@ -69,6 +96,24 @@ export function reportToMarkdown(report: MigrationReport, summary: ReportSummary
     lines.push('');
   }
 
+  if (report.converted.length > 0) {
+    lines.push('## Migrated', '', '| Widget | Original | Now |', '| --- | --- | --- |');
+    for (const { label, name, result } of report.converted)
+      lines.push(`| ${escapeCell(label)} | ${escapeCell(name)} | ${escapeCell(result)} |`);
+    lines.push('');
+  }
+
   if (report.issues.length === 0) lines.push('Everything was migrated without known differences.', '');
   return lines.join('\n');
+}
+
+/** Name for the files of an app. */
+export function slugify(value: string): string {
+  const plain = value.normalize('NFKD').replace(/\p{M}/gu, '').toLowerCase();
+  return (
+    plain
+      .replace(/[^a-z0-9]+/g, '-')
+      .replace(/^-+|-+$/g, '')
+      .slice(0, 60) || 'app'
+  );
 }

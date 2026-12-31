@@ -1,7 +1,4 @@
-import { existsSync, statSync } from 'node:fs';
-import { readFile } from 'node:fs/promises';
-import { join, relative, resolve } from 'node:path';
-import type { ArcGisClient } from './arcgis/client.ts';
+import { ArcGisRequestError, type ArcGisClient } from './arcgis/client.ts';
 import type { Json, WabConfig, WabWidget, WebMap } from './types.ts';
 
 export const DEFAULT_PORTAL_URL = 'https://www.arcgis.com';
@@ -78,6 +75,19 @@ async function loadWidgetConfigs(app: WabConfig, read: (path: string) => Promise
   );
 }
 
+/** Reads the data of an item. */
+async function itemData<T>(client: ArcGisClient, portalUrl: string, itemId: string): Promise<T> {
+  const path = `/sharing/rest/content/items/${itemId}/data`;
+  try {
+    return await client.getJson<T>(`${portalUrl}${path}`);
+  } catch (error) {
+    // Some organizations of ArcGIS Online do not let other pages read their address, but the main one does.
+    const isBlocked = error instanceof ArcGisRequestError && error.cause instanceof TypeError;
+    if (!isBlocked || !new URL(portalUrl).hostname.endsWith('.maps.arcgis.com')) throw error;
+    return client.getJson<T>(`${DEFAULT_PORTAL_URL}${path}`);
+  }
+}
+
 async function withWebMap(
   base: { source: string; app: WabConfig; portalUrl: string; appItemId?: string },
   client: ArcGisClient,
@@ -85,25 +95,36 @@ async function withWebMap(
   const itemId = base.app.map?.itemId;
   if (!itemId) throw new Error('The app does not reference a web map.');
   try {
-    const url = `${base.portalUrl}/sharing/rest/content/items/${itemId}/data`;
-    return { ...base, webMap: await client.getJson<WebMap>(url) };
+    return { ...base, webMap: await itemData<WebMap>(client, base.portalUrl, itemId) };
   } catch (error) {
     return { ...base, webMapError: (error as Error).message };
   }
 }
 
-/** Reads the app and its web map. */
-export async function resolveInput(
-  input: string,
-  options: { client: ArcGisClient; portalUrl?: string },
+export interface InputOptions {
+  client: ArcGisClient;
+  /** Portal of a bare item id. */
+  portalUrl?: string;
+}
+
+/** Checks an app that was already read and gets the rest of its files with `read`. */
+export async function resolveLoaded(
+  app: unknown,
+  options: InputOptions & { source: string; read: (path: string) => Promise<unknown> },
 ): Promise<ResolvedInput> {
+  const { source, read, client, portalUrl = DEFAULT_PORTAL_URL } = options;
+  if (!isWabConfig(app)) throw new Error(`${source} is not a Web AppBuilder configuration.`);
+  await loadWidgetConfigs(app, read);
+  return withWebMap({ source, app, portalUrl: portalOf(app, portalUrl) }, client);
+}
+
+/** Reads the app and its web map from a portal or a server. It also works in a browser. */
+export async function resolveRemote(input: string, options: InputOptions): Promise<ResolvedInput> {
   const { client } = options;
-  const fallbackPortal = options.portalUrl ?? DEFAULT_PORTAL_URL;
-  const target = describeInput(input, fallbackPortal);
+  const target = describeInput(input, options.portalUrl);
 
   if (target.kind === 'item') {
-    const itemUrl = `${target.portalUrl}/sharing/rest/content/items/${target.itemId}`;
-    const app = await client.getJson<unknown>(`${itemUrl}/data`);
+    const app = await itemData<unknown>(client, target.portalUrl, target.itemId);
     if (!isWabConfig(app)) throw new Error(`Item ${target.itemId} is not a Web AppBuilder app.`);
     await loadWidgetConfigs(app, (path) =>
       client.getJson(new URL(path, `${target.portalUrl}/apps/webappviewer/`).href),
@@ -113,20 +134,12 @@ export async function resolveInput(
     return withWebMap({ source, app, portalUrl, appItemId: target.itemId }, client);
   }
 
-  if (target.kind === 'url') {
-    const app = await client.getJson<unknown>(target.url);
-    if (!isWabConfig(app)) throw new Error(`${target.url} is not a Web AppBuilder configuration.`);
-    await loadWidgetConfigs(app, (path) => client.getJson(new URL(path, target.url).href));
-    return withWebMap({ source: target.url, app, portalUrl: portalOf(app, fallbackPortal) }, client);
-  }
+  if (target.kind === 'url')
+    return resolveLoaded(await client.getJson<unknown>(target.url), {
+      ...options,
+      source: target.url,
+      read: (path) => client.getJson(new URL(path, target.url).href),
+    });
 
-  const path = resolve(target.path);
-  if (!existsSync(path)) throw new Error(`File or folder not found: ${path}`);
-  const file = statSync(path).isDirectory() ? join(path, 'config.json') : path;
-  const readJson = async (name: string): Promise<unknown> => JSON.parse(await readFile(name, 'utf8'));
-  const app = await readJson(file);
-  if (!isWabConfig(app)) throw new Error(`${file} is not a Web AppBuilder configuration.`);
-  await loadWidgetConfigs(app, (name) => readJson(join(file, '..', name)));
-  const source = relative(process.cwd(), file) || file;
-  return withWebMap({ source, app, portalUrl: portalOf(app, fallbackPortal) }, client);
+  throw new Error(`"${target.path}" is not the link or the id of an app.`);
 }

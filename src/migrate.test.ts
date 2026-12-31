@@ -3,11 +3,25 @@ import type { ArcGisClient } from './arcgis/client.ts';
 import { convertExpression, convertOperator } from './convert/expression.ts';
 import type { ResolvedInput } from './input.ts';
 import { describeInput } from './input.ts';
+import { MigrationLog } from './log.ts';
 import { migrate, plainText, readableOn } from './migrate.ts';
 import type { ExbConfig, ExbWidget, Json, WabConfig, WabPosition, WabWidget } from './types.ts';
 
 const PARCELS = 'https://example.com/arcgis/rest/services/Parcels/MapServer';
+const ROADS = 'https://example.com/arcgis/rest/services/Roads/FeatureServer/0';
 const responses: Record<string, unknown> = {
+  [ROADS]: {
+    name: 'Roads',
+    objectIdField: 'OBJECTID',
+    geometryType: 'esriGeometryPolyline',
+    capabilities: 'Query,Create,Update,Editing',
+    fields: [
+      { name: 'OBJECTID', type: 'esriFieldTypeOID' },
+      { name: 'KIND', alias: 'Kind', type: 'esriFieldTypeString' },
+      { name: 'LENGTH', alias: 'Length', type: 'esriFieldTypeDouble' },
+    ],
+  },
+  [`${ROADS}/query`]: { features: [{ attributes: { KIND: 'Main' } }, { attributes: { KIND: 'Path' } }] },
   [PARCELS]: { layers: [{ id: 0 }, { id: 1, parentLayerId: 0 }, { id: 2, parentLayerId: 1 }] },
   'https://example.com/print': {
     parameters: [
@@ -31,7 +45,7 @@ function input(app: Partial<WabConfig>, extra: Partial<ResolvedInput> = {}): Res
     app: { title: 'Parcels', map: { itemId: 'map1' }, ...app },
     webMap: {
       operationalLayers: [
-        { id: 'roads', url: 'https://example.com/arcgis/rest/services/Roads/FeatureServer/0' },
+        { id: 'roads', title: 'Roads', url: ROADS },
         { id: 'parcels', url: PARCELS },
         { id: 'group', layers: [{ id: 'trees' }] },
       ],
@@ -55,7 +69,13 @@ function brokenReferences(config: ExbConfig): string[] {
   const missing: string[] = [];
   for (const layout of Object.values(config.layouts))
     for (const item of Object.values(layout.content))
-      if (!config.widgets[item.widgetId]) missing.push(item.widgetId);
+      if (item.type === 'SECTION') {
+        if (!config.sections[item.sectionId ?? '']) missing.push(item.sectionId ?? 'section');
+      } else if (!config.widgets[item.widgetId ?? '']) missing.push(item.widgetId ?? 'widget');
+  for (const { views = [] } of Object.values(config.sections) as Array<{ views?: string[] }>)
+    for (const view of views) if (!config.views[view]) missing.push(view);
+  for (const { layout } of Object.values(config.views) as Array<{ layout: { LARGE: string } }>)
+    if (!config.layouts[layout.LARGE]) missing.push(layout.LARGE);
   for (const widget of Object.values(config.widgets)) {
     for (const sizes of Object.values(widget.layouts ?? {}))
       if (!config.layouts[sizes.LARGE]) missing.push(sizes.LARGE);
@@ -201,13 +221,127 @@ describe('migrate', () => {
   });
 
   it('reports what it does not convert, with what to use instead', async () => {
-    const { report } = await migrate(input(pool('NearMe', {}, { label: 'Around me' })), client);
+    const { report } = await migrate(input(pool('Geoprocessing', {}, { label: 'Buffer' })), client);
     expect(report.issues).toContainEqual({
       level: 'unsupported',
       scope: 'widget',
-      subject: 'Around me',
-      message: 'The NearMe widget is not converted. Add it by hand: Near Me widget.',
+      subject: 'Buffer',
+      message:
+        'The Geoprocessing widget is not converted. Add it by hand: Analysis widget with a custom tool.',
     });
+  });
+
+  describe('widgets with data', () => {
+    const chart = (extra: Json = {}): Json => ({
+      name: 'By kind',
+      webMapLayerId: 'roads',
+      url: ROADS,
+      mode: 'category',
+      categoryField: 'KIND',
+      operation: 'sum',
+      valueFields: ['LENGTH'],
+      types: [{ type: 'column', display: { colors: ['#32cd32'] } }],
+      sortOrder: { isLabelAxis: true, isAsc: true },
+      ...extra,
+    });
+    const webChart = (config: ExbConfig): Json => byUri(config, 'chart').config.webChart as Json;
+
+    it('converts a chart with its field, statistic and order', async () => {
+      const { config } = await migrate(input(pool('Chart', { charts: [chart()] })), client);
+      expect(webChart(config).dataSource).toMatchObject({
+        query: {
+          groupByFieldsForStatistics: ['KIND'],
+          outStatistics: [{ statisticType: 'sum', onStatisticField: 'LENGTH' }],
+        },
+      });
+      expect(brokenReferences(config)).toEqual([]);
+    });
+
+    it('gives each slice of a pie its own color', async () => {
+      const pie = { types: [{ type: 'pie', display: { colors: ['#ff0000', '#0000ff'] } }] };
+      const { config } = await migrate(input(pool('Chart', { charts: [chart(pie)] })), client);
+      const [series] = webChart(config).series as Array<{ slices: Json[] }>;
+      expect(series?.slices.map(({ sliceId }) => sliceId)).toEqual(['Main', 'Path']);
+      const colors = series?.slices.map(({ fillSymbol }) => JSON.stringify((fillSymbol as Json).color));
+      expect(new Set(colors).size).toBe(2);
+    });
+
+    it('keeps the filter of a chart as a view of its layer, without filtering the map', async () => {
+      const filter = {
+        logicalOperator: 'AND',
+        expr: "KIND = 'Main'",
+        parts: [
+          {
+            fieldObj: { name: 'KIND', type: 'esriFieldTypeString' },
+            operator: 'stringOperatorIs',
+            valueObj: { type: 'value', value: 'Main' },
+          },
+        ],
+      };
+      const { config } = await migrate(input(pool('Chart', { charts: [chart({ filter })] })), client);
+      expect(byUri(config, 'chart').useDataSources?.[0]).toMatchObject({
+        dataSourceId: 'dataSource_1-roads-dataView_1',
+        mainDataSourceId: 'dataSource_1-roads',
+        dataViewId: 'dataView_1',
+      });
+      expect(config.dataSources.dataSource_1).toMatchObject({
+        childDataSourceJsons: {
+          roads: { dataViews: { dataView_1: { where: { sql: "KIND = 'Main'" } } } },
+        },
+      });
+    });
+
+    it('puts several charts in tabs', async () => {
+      const charts = [chart(), chart({ name: 'Again' })];
+      const { config } = await migrate(input(pool('Chart', { charts })), client);
+      const [section] = Object.values(config.sections) as Array<{ views: string[] }>;
+      expect(section?.views).toHaveLength(2);
+      expect(brokenReferences(config)).toEqual([]);
+    });
+
+    it('writes the numbers of a summary as expressions of the layer', async () => {
+      const summaryLayer = { id: 'roads', fields: [{ field: 'LENGTH', type: 'SUM', label: 'Total' }] };
+      const { config } = await migrate(input(pool('Summary', { summaryLayer })), client);
+      const text = String(byUri(config, 'text').config.text);
+      expect(text).toContain('<exp ');
+      expect(text).toContain('LENGTH');
+    });
+
+    it('lets readers edit only what the layer allows', async () => {
+      const editor = { layerInfos: [{ featureLayer: { id: 'roads' }, disableGeometryUpdate: false }] };
+      const { config } = await migrate(input(pool('Edit', { editor })), client);
+      const [view] = Object.values(byUri(config, 'edit').config.mapViewsConfig as Record<string, Json>);
+      expect((view?.layersConfig as Json[])[0]).toMatchObject({ addRecords: true, deleteRecords: false });
+    });
+
+    it('converts Near Me, Group Filter and Time Slider with valid references', async () => {
+      const layer = { layer: 'roads', field: 'KIND', dataType: 'esriFieldTypeString' };
+      const configs: Record<string, Json> = {
+        NearMe: { searchLayers: [{ url: ROADS, title: 'Roads' }], defaultBufferDistance: 1 },
+        GroupFilter: { groups: [{ name: 'Kind', operator: '', layers: [layer] }] },
+        TimeSlider: { isHonorWebMap: true },
+      };
+      const widgets = Object.entries(configs).map(([name, config]) => ({
+        name,
+        uri: `widgets/${name}/Widget`,
+        config,
+      }));
+      const { config, report } = await migrate(input({ widgetPool: { widgets } }), client);
+      expect(report.converted.map(({ name }) => name)).toEqual(Object.keys(configs));
+      expect(brokenReferences(config)).toEqual([]);
+    });
+  });
+
+  it('records what happened, with what each widget became', async () => {
+    const seen: string[] = [];
+    const log = new MigrationLog(({ level, message }) => seen.push(`${level} ${message}`));
+    const widgets = ['Legend', 'Geoprocessing'].map((name) => ({ name, uri: `widgets/${name}/Widget` }));
+    const { report } = await migrate(input({ widgetPool: { widgets } }), client, log);
+    expect(report.converted).toEqual([{ name: 'Legend', label: 'Legend', result: 'Legend' }]);
+    expect(seen[0]).toContain('App "Parcels"');
+    expect(seen).toContain('done Legend (Legend) → Legend');
+    expect(seen.at(-1)).toMatch(/^unsupported Geoprocessing:/);
+    expect(log.toText().trim().split('\n')).toHaveLength(seen.length);
   });
 
   describe('themes', () => {

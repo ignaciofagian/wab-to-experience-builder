@@ -17,7 +17,35 @@ export const EXB_VERSION = '1.22.0';
 export const MAP_WIDGET_ID = 'widget_1';
 export const MAP_DATA_SOURCE_ID = 'dataSource_1';
 
+interface LayerField {
+  name: string;
+  alias?: string;
+  type?: string;
+  domain?: { codedValues?: Array<{ name?: string; code?: unknown }> } | null;
+}
+
+/** What a layer says about its fields; aliases and types fall back to safe values. */
+export interface LayerInfo {
+  /** Address of the layer, when it has one. */
+  url?: string;
+  /** False when the service could not be read. */
+  known: boolean;
+  objectIdField: string;
+  displayField?: string;
+  capabilities: string;
+  fields: readonly LayerField[];
+  alias: (field: string) => string;
+  esriType: (field: string) => string;
+  /** Type in the terms of Experience Builder. */
+  type: (field: string) => 'STRING' | 'NUMBER' | 'DATE';
+}
+
 type WidgetInput = Omit<ExbWidget, 'id' | 'version'>;
+
+export function jimuType(esriType: string): 'STRING' | 'NUMBER' | 'DATE' {
+  if (/Date$|DateOnly$|TimestampOffset$/.test(esriType)) return 'DATE';
+  return /Integer$|Double$|Single$|OID$/.test(esriType) ? 'NUMBER' : 'STRING';
+}
 
 /** Collects widgets, layouts, data sources and services, and gives them their ids. */
 export class AppBuilder {
@@ -27,8 +55,19 @@ export class AppBuilder {
   readonly dataSources: ExbConfig['dataSources'] = {};
   readonly utilities: ExbConfig['utilities'] = {};
   readonly dialogs: ExbConfig['dialogs'] = {};
+  readonly messageConfigs: ExbConfig['messageConfigs'] = {};
+  readonly sections: ExbConfig['sections'] = {};
+  readonly views: ExbConfig['views'] = {};
 
   private readonly client: ArcGisClient;
+  /** Without the web map, layers are taken to be where the app says. */
+  private readonly trustsIds: boolean;
+  /** Ids of the layers that lead to each path, which cannot be told from it: ids have hyphens too. */
+  private readonly chains = new Map<string, string[]>();
+  private readonly extentRules = new Map<
+    string,
+    { source: DataSourceRef; following: string[]; fixed: string[] }
+  >();
   private readonly counters = new Map<string, number>();
   /** Web map layer id → data source path below the web map, and the layer itself. */
   private readonly mapLayers = new Map<string, { path: string; layer: WebMapLayer }>();
@@ -36,7 +75,13 @@ export class AppBuilder {
   constructor(client: ArcGisClient, report: MigrationReport, webMap: WebMap | undefined) {
     this.client = client;
     this.report = report;
+    this.trustsIds = webMap === undefined;
     this.indexLayers([...(webMap?.operationalLayers ?? []), ...(webMap?.tables ?? [])], MAP_DATA_SOURCE_ID);
+  }
+
+  /** Data source paths of the layers of the web map. */
+  layerPaths(): string[] {
+    return [...this.mapLayers.values()].map(({ path }) => path);
   }
 
   private indexLayers(layers: readonly WebMapLayer[], parent: string): void {
@@ -44,6 +89,7 @@ export class AppBuilder {
       if (typeof layer.id !== 'string') continue;
       const path = `${parent}-${layer.id}`;
       this.mapLayers.set(layer.id, { path, layer });
+      this.chains.set(path, [...(this.chains.get(parent) ?? []), layer.id]);
       // Only group layers nest other layers; map services list numbered sub-layers.
       this.indexLayers(layer.layers ?? [], path);
     }
@@ -87,6 +133,18 @@ export class AppBuilder {
     return id;
   }
 
+  /** Reads the layers named in the settings of a widget at once, so that it does not wait for each one. */
+  async readLayers(config: Json): Promise<void> {
+    const found = JSON.stringify(config).matchAll(/"(https?:\/\/[^"\\?]+\/(?:Map|Feature)Server\/\d+)\/*"/g);
+    const urls = [...new Set([...found].map(([, url = '']) => url))];
+    const next = async (): Promise<void> => {
+      for (let url = urls.pop(); url; url = urls.pop())
+        // A layer that cannot be read is handled by the widget.
+        await this.client.getJson(url).catch(() => undefined);
+    };
+    await Promise.all(Array.from({ length: 8 }, next));
+  }
+
   /** Page layouts and file formats a print service offers; empty when it cannot be read. */
   async printOptions(url: string): Promise<{ layouts: string[]; formats: string[] }> {
     type Task = { parameters?: Array<{ name?: string; choiceList?: string[] }> };
@@ -105,7 +163,7 @@ export class AppBuilder {
 
   /** Data source path of a top-level or grouped web map layer. */
   mapLayerPath(layerId: string): string | undefined {
-    return this.mapLayers.get(layerId)?.path;
+    return this.mapLayers.get(layerId)?.path ?? this.trustedPath(layerId);
   }
 
   /**
@@ -143,13 +201,165 @@ export class AppBuilder {
     return { dataSourceId: id, mainDataSourceId: id, fields: names };
   }
 
-  private async pathInMap(layerId: string): Promise<string | undefined> {
+  /** Layers of the web map that come from an editable type of service, by id. */
+  featureLayerIds(): string[] {
+    return [...this.mapLayers].flatMap(([id, { layer }]) =>
+      /\/FeatureServer\/\d+\/?$/i.test(layer.url ?? '') ? [id] : [],
+    );
+  }
+
+  layerTitle(layerId: string): string | undefined {
+    return this.mapLayers.get(layerId)?.layer.title;
+  }
+
+  private layerUrl(layerId: string | undefined, url: string | undefined): string | undefined {
+    if (url && /\/\d+\/?$/.test(url)) return url;
+    const direct = this.mapLayers.get(layerId ?? '')?.layer.url;
+    if (direct) return direct;
+    const match = /^(.+)_(\d+)$/.exec(layerId ?? '');
+    const parent = match && this.mapLayers.get(match[1] ?? '')?.layer.url;
+    return parent ? `${parent.replace(/\/+$/, '')}/${match[2]}` : undefined;
+  }
+
+  /** Reads the fields of a layer from its service. */
+  async layerInfo(layerId: string | undefined, url: string | undefined): Promise<LayerInfo> {
+    type Layer = {
+      objectIdField?: string;
+      displayField?: string;
+      capabilities?: string;
+      fields?: LayerField[] | null;
+    };
+    let layer: Layer = {};
+    const address = this.layerUrl(layerId, url);
+    try {
+      if (address) layer = await this.client.getJson<Layer>(address.replace(/\/+$/, ''));
+    } catch {
+      // Unreadable layer: its fields are used by name.
+    }
+    const fields = Array.isArray(layer.fields) ? layer.fields : [];
+    const find = (name: string) => fields.find((field) => field.name.toLowerCase() === name.toLowerCase());
+    const objectId = layer.objectIdField ?? fields.find(({ type }) => type === 'esriFieldTypeOID')?.name;
+    const esriType = (name: string): string => find(name)?.type ?? 'esriFieldTypeString';
+    return {
+      ...(address ? { url: address.replace(/\/+$/, '') } : {}),
+      known: fields.length > 0,
+      objectIdField: objectId ?? 'OBJECTID',
+      ...(layer.displayField ? { displayField: layer.displayField } : {}),
+      capabilities: layer.capabilities ?? '',
+      fields,
+      alias: (name) => find(name)?.alias || name,
+      esriType,
+      type: (name) => jimuType(esriType(name)),
+    };
+  }
+
+  /** Part of a layer: the features that meet a condition. The map keeps showing all of them. */
+  addDataView(ref: DataSourceRef, label: string, expression: Json): DataSourceRef {
+    type Node = { childDataSourceJsons?: Record<string, Node>; dataViews?: Record<string, Json> };
+    let node = this.dataSources[ref.rootDataSourceId ?? ref.dataSourceId] as Node | undefined;
+    for (const id of ref.rootDataSourceId ? (this.chains.get(ref.dataSourceId) ?? []) : []) {
+      if (!node) break;
+      node.childDataSourceJsons ??= {};
+      node = node.childDataSourceJsons[id] ??= {};
+    }
+    if (!node) return ref;
+    node.dataViews ??= {};
+    const id = `dataView_${Object.keys(node.dataViews).length + 1}`;
+    node.dataViews[id] = { id, label, where: expression };
+    return { ...ref, dataSourceId: `${ref.dataSourceId}-${id}`, dataViewId: id };
+  }
+
+  /** Values of a field with their labels, in order; empty when the layer cannot be queried. */
+  async fieldValues(
+    info: LayerInfo,
+    field: string,
+    where = '1=1',
+  ): Promise<Array<{ id: string; label: string }>> {
+    if (!info.url || !info.known) return [];
+    type Answer = { features?: Array<{ attributes?: Record<string, unknown> }> };
+    try {
+      const { features = [] } = await this.client.getJson<Answer>(`${info.url}/query`, {
+        where,
+        outFields: field,
+        orderByFields: field,
+        returnDistinctValues: true,
+        returnGeometry: false,
+        resultRecordCount: 100,
+      });
+      const domain = info.fields.find(({ name }) => name === field)?.domain?.codedValues ?? [];
+      return features.flatMap(({ attributes = {} }) => {
+        const value = attributes[field];
+        if (value === null || value === undefined) return [];
+        const label = domain.find(({ code }) => code === value)?.name ?? String(value);
+        return [{ id: String(value), label }];
+      });
+    } catch {
+      return [];
+    }
+  }
+
+  /**
+   * Notes whether a widget only counted what the map showed. In Experience
+   * Builder that is a filter of the layer, which every widget on it shares.
+   */
+  noteExtent(ref: DataSourceRef, label: string, follows: boolean): void {
+    const { fields: _, ...source } = ref;
+    const known = this.extentRules.get(ref.dataSourceId) ?? { source, following: [], fixed: [] };
+    (follows ? known.following : known.fixed).push(label);
+    this.extentRules.set(ref.dataSourceId, known);
+  }
+
+  /** Filters by the visible part of the map the layers noted for it. */
+  applyExtentRules(): void {
+    const actions: Json[] = [];
+    for (const { source, following, fixed } of this.extentRules.values()) {
+      if (following.length === 0) continue;
+      if (fixed.length > 0) {
+        this.report.warn(
+          'widget',
+          following.join(', '),
+          `It showed only what was visible in the map; now it uses the whole layer, as ${fixed.join(', ')} does with the same data.`,
+        );
+        continue;
+      }
+      actions.push({
+        actionId: `filter-data-record-action-${actions.length + 1}`,
+        messageWidgetId: MAP_WIDGET_ID,
+        actionName: 'filter data record action',
+        description: null,
+        config: [
+          {
+            messageUseDataSource: null,
+            actionUseDataSource: source,
+            sqlExprObj: null,
+            enabledDataRelationShip: true,
+            enableQueryWithCurrentExtent: true,
+          },
+        ],
+        version: '1.7.0',
+        useDataSources: [{ ...source, fields: [] }],
+      });
+    }
+    if (actions.length === 0) return;
+    const id = 'messageConfig_1';
+    this.messageConfigs[id] = { id, widgetId: MAP_WIDGET_ID, messageType: 'EXTENT_CHANGE', actions };
+  }
+
+  /** Data source path of a layer or of a numbered sub-layer of a map service. */
+  async pathInMap(layerId: string): Promise<string | undefined> {
     const direct = this.mapLayers.get(layerId);
     if (direct) return direct.path;
     // Web AppBuilder names map service sub-layers `<layer id>_<number>`.
     const match = /^(.+)_(\d+)$/.exec(layerId);
     const parent = match && this.mapLayers.get(match[1] ?? '');
-    return parent ? this.subLayerPath(parent, Number(match[2])) : undefined;
+    return parent ? this.subLayerPath(parent, Number(match[2])) : this.trustedPath(layerId);
+  }
+
+  private trustedPath(layerId: string): string | undefined {
+    if (!this.trustsIds || !layerId) return undefined;
+    const path = `${MAP_DATA_SOURCE_ID}-${layerId}`;
+    this.chains.set(path, [layerId]);
+    return path;
   }
 
   private async pathByUrl(url: string): Promise<string | undefined> {
@@ -184,6 +394,8 @@ export class AppBuilder {
     } catch {
       // Unreadable service: assume the sub-layer is not inside a group.
     }
-    return [parent.path, ...chain].join('-');
+    const path = [parent.path, ...chain].join('-');
+    this.chains.set(path, [...(this.chains.get(parent.path) ?? []), ...chain.map(String)]);
+    return path;
   }
 }

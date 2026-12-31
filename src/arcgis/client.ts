@@ -2,7 +2,7 @@ export type QueryParams = Record<string, string | number | boolean | undefined>;
 
 /** Abstraction over HTTP so converters can be tested with canned responses. */
 export interface ArcGisClient {
-  /** GETs a JSON document. ArcGIS REST endpoints get `f=json` added automatically. */
+  /** GETs a JSON document, once per address. ArcGIS REST endpoints get `f=json` added automatically. */
   getJson<T>(url: string, params?: QueryParams): Promise<T>;
   getText(url: string): Promise<string>;
 }
@@ -29,6 +29,15 @@ export interface HttpArcGisClientOptions {
   tokenHosts?: readonly string[];
   timeoutMs?: number;
   fetch?: typeof fetch;
+  /** Called when a request ends. The address may carry the token. */
+  onRequest?: (record: RequestRecord) => void;
+}
+
+export interface RequestRecord {
+  url: string;
+  milliseconds: number;
+  /** Why it failed, if it did. */
+  error?: string;
 }
 
 /** True when `host` matches `pattern`, a host name or a `*.domain` wildcard. */
@@ -39,6 +48,8 @@ export function hostMatches(host: string, pattern: string): boolean {
 
 export class HttpArcGisClient implements ArcGisClient {
   private readonly options: HttpArcGisClientOptions;
+  /** Hosts that let a request time out: asking them again would only add more waiting. */
+  private readonly silentHosts = new Set<string>();
   private readonly cache = new Map<string, Promise<unknown>>();
   private readonly fetchImpl: typeof fetch;
 
@@ -53,16 +64,36 @@ export class HttpArcGisClient implements ArcGisClient {
     const key = target.href;
     let pending = this.cache.get(key) as Promise<T> | undefined;
     if (!pending) {
-      pending = this.requestJson<T>(target, url);
-      pending.catch(() => this.cache.delete(key));
+      pending = this.recorded(target, this.requestJson<T>(target, url));
       this.cache.set(key, pending);
     }
     return pending;
   }
 
   async getText(url: string): Promise<string> {
-    const response = await this.request(new URL(url), url);
-    return response.text();
+    const target = new URL(url);
+    return this.recorded(
+      target,
+      this.request(target, url).then((response) => response.text()),
+    );
+  }
+
+  private async recorded<T>(target: URL, pending: Promise<T>): Promise<T> {
+    const start = performance.now();
+    const record = (error?: string): void =>
+      this.options.onRequest?.({
+        url: target.href,
+        milliseconds: Math.round(performance.now() - start),
+        ...(error === undefined ? {} : { error }),
+      });
+    try {
+      const result = await pending;
+      record();
+      return result;
+    } catch (error) {
+      record((error as Error).message);
+      throw error;
+    }
   }
 
   private buildUrl(url: string, params: QueryParams): URL {
@@ -81,12 +112,15 @@ export class HttpArcGisClient implements ArcGisClient {
   }
 
   private async request(target: URL, displayUrl: string): Promise<Response> {
+    if (this.silentHosts.has(target.host))
+      throw new ArcGisRequestError('The server did not answer before', displayUrl);
     let response: Response;
     try {
       response = await this.fetchImpl(target, {
-        signal: AbortSignal.timeout(this.options.timeoutMs ?? 30_000),
+        signal: AbortSignal.timeout(this.options.timeoutMs ?? 20_000),
       });
     } catch (error) {
+      if ((error as Error).name === 'TimeoutError') this.silentHosts.add(target.host);
       throw new ArcGisRequestError(`Request failed: ${(error as Error).message}`, displayUrl, undefined, {
         cause: error,
       });
@@ -105,7 +139,7 @@ export class HttpArcGisClient implements ArcGisClient {
     }
     if (body && typeof body === 'object' && 'error' in body) {
       const error = (body as { error: { message?: string; code?: number } }).error;
-      throw new ArcGisRequestError(error.message ?? 'ArcGIS error', displayUrl, error.code);
+      throw new ArcGisRequestError(error.message || 'ArcGIS error', displayUrl, error.code);
     }
     return body as T;
   }

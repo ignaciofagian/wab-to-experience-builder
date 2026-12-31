@@ -127,6 +127,58 @@ export function addController(
   return id;
 }
 
+/** An area that shows one widget at a time, and the tabs that choose it. */
+export function addTabs(
+  app: AppBuilder,
+  widgets: ReadonlyArray<{ id: string; label: string }>,
+  color: string,
+  textColor: string,
+): { tabs: string; section: string } {
+  const section = app.nextId('section');
+  const views = widgets.map(({ id, label }) => {
+    const view = app.nextId('view');
+    app.views[view] = { id: view, label, layout: { LARGE: app.addLayout([fill(id)], label) } };
+    return view;
+  });
+  app.sections[section] = { id: section, label: 'Tabs', views };
+  const item = (line: string): Json => ({
+    color: textColor,
+    bg: 'transparent',
+    border: { color: line, width: '3px' },
+    borderRadius: '0px',
+    size: '14px',
+  });
+  const tabs = app.addWidget({
+    uri: 'widgets/common/navigator/',
+    label: 'Tabs',
+    config: {
+      data: { type: 'AUTO', section, views: [] },
+      display: {
+        type: 'nav',
+        navStyle: 'underline',
+        vertical: false,
+        advanced: true,
+        standard: {
+          gap: '0px',
+          scrollable: true,
+          showIcon: false,
+          showText: true,
+          iconPosition: 'start',
+          textAlign: 'center',
+        },
+        variant: {
+          size: { fontSize: '14px', lineHeight: 1.4, paddingX: '10px', paddingY: '2px' },
+          gutter: '0px',
+          root: { bg: color, border: { width: 0 }, borderRadius: 'none' },
+          item: { default: item('transparent'), hover: item(textColor), active: item(textColor) },
+        },
+      },
+    },
+    style: background(color),
+  });
+  return { tabs, section };
+}
+
 export interface MapButton {
   id: string;
   position: WabPosition;

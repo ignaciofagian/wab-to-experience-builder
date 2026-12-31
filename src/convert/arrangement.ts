@@ -152,7 +152,7 @@ export function addTabs(
   const section = app.nextId('section');
   const views = widgets.map(({ id, label: name }) => {
     const view = app.nextId('view');
-    const label = size === 'SMALL' ? uniqueViewLabel(app, name) : name;
+    const label = uniqueViewLabel(app, name);
     app.views[view] = { id: view, label, layout: { [size]: app.addLayout([fill(id)], label) } };
     return view;
   });

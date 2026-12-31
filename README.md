@@ -105,7 +105,7 @@ Also different:
 - In the Dashboard theme, cells whose widgets are not converted give their space to the others.
 - Widgets that offered several kinds of chart for the same data show the first one.
 - Rules of Smart Editor, such as fields that depend on others, and presets have to be set again.
-- Only the large screen layout is written. Experience Builder derives the others from it.
+- Phones get a layout of their own: the title, one bar with all the buttons, and the map. Dashboards show their cells in tabs below the map. Tablets use the large screen layout.
 - Filters by relative dates ("in the last 30 days") and spatial filters of queries have to be set again.
 - Apps with a 3D web scene are not supported.
 

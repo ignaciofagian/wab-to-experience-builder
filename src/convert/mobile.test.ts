@@ -155,4 +155,14 @@ describe('phone layout', () => {
     expect(labels).toHaveLength(5);
     expect(new Set(labels).size).toBe(labels.length);
   });
+
+  it('gives each tab of the large screen a name of its own, as the viewer opens them by name', async () => {
+    const widgets = [widget('Legend', { label: 'Key' }), widget('LayerList', { label: 'Key' })];
+    const { views } = await convert({ widgetOnScreen: { groups: [{ id: 'one', widgets }] } });
+    const labels = Object.values(views)
+      .filter(({ layout }) => (layout as SizeLayouts).LARGE)
+      .map(({ label }) => String(label));
+    expect(labels.map((label) => label.trim())).toEqual(['Key', 'Key']);
+    expect(new Set(labels).size).toBe(2);
+  });
 });

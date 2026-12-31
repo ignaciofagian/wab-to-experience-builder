@@ -11,6 +11,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - Keeps the layout and colors of the ten Web AppBuilder themes, including the grid of Dashboard and the position of the buttons, search and tools over the map.
 - Infographic, Chart, Near Me, Screening, Situation Awareness, Edit, Smart Editor, Batch Attribute Editor, Group Filter, Summary, Info Summary, Time Slider and Coordinate Conversion.
 - Geoprocessing and Analysis.
+- Incident Analysis and Public Notification, and the search, directions, filters, symbols and report of every widget that becomes Near Me.
+- Field order, labels, read-only fields, snapping, splitting and merging of the editors.
 - A layout for phones.
 - Spatial filters, order and result fields of queries, and filters by relative dates.
 - The basemaps of each gallery, and the services, units and barriers of Directions.

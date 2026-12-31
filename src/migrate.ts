@@ -16,7 +16,7 @@ import {
 import { addPhoneLayouts, PHONE_HEADER_HEIGHT, placedLogo } from './convert/mobile.ts';
 import { hexOf, themeColor, themeDesign } from './convert/themes.ts';
 import { linkAddress } from './convert/html.ts';
-import { addHtml, addImage, escapeHtml, type WidgetContext } from './convert/helpers.ts';
+import { addHtml, addImage, escapeHtml, plainText, type WidgetContext } from './convert/helpers.ts';
 import { MANUAL_REPLACEMENTS, widgetConverters, widgetName } from './convert/widgets.ts';
 import { cleanApp } from './clean.ts';
 import { text } from './json.ts';
@@ -41,16 +41,6 @@ const MAP_TOOLS: Record<string, string> = {
   Scalebar: 'canScaleBar',
   ZoomSlider: 'canZoom',
 };
-
-/** Titles may carry HTML, which is dropped along with the entities it needs. */
-export function plainText(value: string | undefined): string {
-  const entities: Record<string, string> = { amp: '&', lt: '<', gt: '>', quot: '"', nbsp: ' ', '#39': "'" };
-  return (value ?? '')
-    .replace(/<[^>]*>/g, ' ')
-    .replace(/&(#39|\w+);/g, (entity, name: string) => entities[name] ?? entity)
-    .replace(/\s+/g, ' ')
-    .trim();
-}
 
 /** Relative luminance of a `#rrggbb` color. */
 function luminance(color: string): number | undefined {
@@ -658,7 +648,8 @@ async function dockWidgets(
   const { app } = context;
   const items: LayoutItem[] = [];
   const cells = new Map<string, Array<{ id: string; label: string }>>();
-  const groups = (source.widgetOnScreen?.groups ?? []).filter(({ visible }) => visible !== false);
+  // The viewer showed every panel with a widget, also those marked as not visible, as some themes do.
+  const groups = source.widgetOnScreen?.groups ?? [];
   const grid = source.layoutDefinition?.layout?.config?.content;
   const keys = new Set(['map', ...groups.map(({ id = '' }) => id)]);
   const inGrid = grid && new Set(gridCells(grid, keys).map(({ id }) => id));
@@ -753,7 +744,13 @@ async function dockWidgets(
   const [first] = groups.filter((group) => cells.has(group.id ?? ''));
   const { left, width = 360 } = first?.panel?.position ?? {};
   const x = left === undefined ? `calc(100% - ${width}px)` : '0px';
-  addCells(x, '0%', `${width}px`, '100%', [...cells.values()].flat());
+  const [only] = widgets;
+  if (only && widgets.length === 1) {
+    // This panel had no title.
+    items.push(place(only.id, { left: x, top: '0px', width: `${width}px`, height: '100%' }, TOP_LEFT));
+    if (!app.widgets[only.id]?.style?.background) app.addStyle(only.id, background('#ffffff'));
+  } else addCells(x, '0%', `${width}px`, '100%', widgets);
+  app.report.info('app', 'Side panel', 'Its panel is always open now; the reader could fold or enlarge it.');
   return {
     map: fill('', left === undefined ? { right: `${width}px` } : { left: `${width}px` }),
     items,
@@ -811,7 +808,7 @@ function linksHtml(source: WabConfig, color: string): { html: string; width: num
 
 function centerText(app: AppBuilder, id: string): void {
   const widget = app.widgets[id];
-  if (widget) widget.config.style = { verticalAlign: 'center', wrap: false };
+  if (widget) widget.config.style = { verticalAlignment: 'middle', wrap: false };
 }
 
 /** Header bar: logo, title, subtitle and links from the left, buttons and search from the right. */

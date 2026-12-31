@@ -78,6 +78,8 @@ These steps have not been tested yet; converted apps have only been opened in th
 | Group Filter                                                                             | Filter                                             |
 | Summary                                                                                  | Text with the statistics of the layer              |
 | Info Summary                                                                             | Table with the features in view                    |
+| Geoprocessing                                                                            | Analysis, with its task as a custom tool           |
+| Analysis                                                                                 | Analysis, with the same tools                      |
 | Time Slider, Coordinate Conversion                                                       | Timeline, Coordinate Conversion                    |
 | Bookmark, Swipe, Measurement, Share                                                      | The widget of the same name, with its settings     |
 | Add Data, Attribute Table, Basemap Gallery, Coordinate, Directions, Draw, Legend, Select | The equivalent widget, with default settings       |
@@ -97,13 +99,14 @@ The new app keeps the layout and the colors of its theme:
 | Box                   | Colored box with the title and the buttons, in its corner                    |
 | Billboard, Pocket     | Buttons and search over the map                                              |
 
-Not converted yet: Analysis, Distance and Direction, Geoprocessing, Grid Overlay, Public Notification, Related Table Charts, other less common widgets and custom ones. The report names each one and the widget that can replace it.
+Not converted yet: Distance and Direction, Grid Overlay, Public Notification, Related Table Charts, other less common widgets and custom ones. The report names each one and the widget that can replace it.
 
 Also different:
 
 - Buttons are drawn by the widget controller, so their icons and animations are those of Experience Builder. Images chosen by the author are kept.
 - In the Dashboard theme, cells whose widgets are not converted give their space to the others.
 - Widgets that offered several kinds of chart for the same data show the first one.
+- Geoprocessing results have one symbol and the default pop-ups.
 - Rules of Smart Editor, such as fields that depend on others, and presets have to be set again.
 - Phones get a layout of their own: the title, one bar with all the buttons, and the map. Dashboards show their cells in tabs below the map. Tablets use the large screen layout.
 - Filters by relative dates ("in the last 30 days") and spatial filters of queries have to be set again.

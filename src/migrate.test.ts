@@ -1,10 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import type { ArcGisClient } from './arcgis/client.ts';
 import { convertExpression, convertOperator } from './convert/expression.ts';
+import { plainText } from './convert/helpers.ts';
 import type { ResolvedInput } from './input.ts';
 import { describeInput } from './input.ts';
 import { MigrationLog } from './log.ts';
-import { migrate, plainText, readableOn } from './migrate.ts';
+import { migrate, readableOn } from './migrate.ts';
 import type { ExbConfig, ExbWidget, Json, SizeLayouts, WabConfig, WabPosition, WabWidget } from './types.ts';
 
 const PARCELS = 'https://example.com/arcgis/rest/services/Parcels/MapServer';
@@ -221,13 +222,12 @@ describe('migrate', () => {
   });
 
   it('reports what it does not convert, with what to use instead', async () => {
-    const { report } = await migrate(input(pool('Geoprocessing', {}, { label: 'Buffer' })), client);
+    const { report } = await migrate(input(pool('IncidentAnalysis', {}, { label: 'Buffer' })), client);
     expect(report.issues).toContainEqual({
       level: 'unsupported',
       scope: 'widget',
       subject: 'Buffer',
-      message:
-        'The Geoprocessing widget is not converted. Add it by hand: Analysis widget with a custom tool.',
+      message: 'The IncidentAnalysis widget is not converted. Add it by hand: Near Me widget.',
     });
   });
 
@@ -335,12 +335,12 @@ describe('migrate', () => {
   it('records what happened, with what each widget became', async () => {
     const seen: string[] = [];
     const log = new MigrationLog(({ level, message }) => seen.push(`${level} ${message}`));
-    const widgets = ['Legend', 'Geoprocessing'].map((name) => ({ name, uri: `widgets/${name}/Widget` }));
+    const widgets = ['Legend', 'IncidentAnalysis'].map((name) => ({ name, uri: `widgets/${name}/Widget` }));
     const { report } = await migrate(input({ widgetPool: { widgets } }), client, log);
     expect(report.converted).toEqual([{ name: 'Legend', label: 'Legend', result: 'Legend' }]);
     expect(seen[0]).toContain('App "Parcels"');
     expect(seen).toContain('done Legend (Legend) → Legend');
-    expect(seen.at(-1)).toMatch(/^unsupported Geoprocessing:/);
+    expect(seen.at(-1)).toMatch(/^unsupported Incident Analysis:/);
     expect(log.toText().trim().split('\n')).toHaveLength(seen.length);
   });
 
@@ -522,6 +522,25 @@ describe('migrate', () => {
       const { config, report } = await migrate(input(app), client);
       expect(lost(config)).toEqual([]);
       expect(messages(report)).toContain('Sketch');
+    });
+
+    it('shows the fixed panel of Jewelry Box, which its theme marks as not visible', async () => {
+      const panel = { position: { left: 0, top: 40, bottom: 0, width: 360 } };
+      const groups = [{ id: 'side', visible: false, panel, widgets: [widget('Legend')] }];
+      const app = { theme: { name: 'JewelryBoxTheme' }, widgetOnScreen: { groups } };
+      const { config, report } = await migrate(input(app), client);
+      const { LARGE } = config.pages.page_0?.layout as { LARGE: string };
+      const [map, legend] = Object.values(config.layouts[LARGE]?.content ?? {});
+      expect(map?.bbox).toMatchObject({ left: '360px' });
+      expect(legend?.widgetId).toBe(byUri(config, 'legend').id);
+      expect(legend?.bbox).toMatchObject({ left: '0px', width: '360px', height: '100%' });
+      expect(messages(report)).toContain('Side panel');
+    });
+
+    it('centers the title in its bar', async () => {
+      const { config } = await migrate(input({ theme: { name: 'FoldableTheme' } }), client);
+      const title = Object.values(config.widgets).find(({ label }) => label === 'Title');
+      expect(title?.config.style).toEqual({ verticalAlignment: 'middle', wrap: false });
     });
 
     it('keeps the title of Box and Dart without buttons', async () => {

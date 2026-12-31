@@ -368,17 +368,25 @@ describe('widgets that become Near Me', () => {
     expect(messages(result)).toContain('mailing labels');
   });
 
-  it('finds the district and says that its related place is lost', async () => {
-    const result = await convert('DistrictLookup', {
-      precinctLayerInfo: { id: 'lots', title: 'Districts' },
-      pollingPlaceLayerInfo: { id: 'schools', title: 'Polling places' },
-      errorMessage: 'No district',
-    });
-    const { analyses, search, general } = nearMe(result);
-    expect(analyses).toHaveLength(1);
-    expect(analyses[0]).toMatchObject({ returnIntersectedPolygons: true });
-    expect(search.bufferDistance).toBe(0);
-    expect(general.noResultsFoundText).toBe('No district');
-    expect(messages(result)).toContain('Polling places');
+  it('says which hosted layers do not let their results be exported', async () => {
+    const hosted = 'https://services1.arcgis.com/example/arcgis/rest/services/Lots/FeatureServer/0';
+    const known = responses[SCHOOLS];
+    responses[hosted] = { objectIdField: 'OBJECTID', capabilities: 'Query', fields };
+    responses[SCHOOLS] = { objectIdField: 'OBJECTID', capabilities: 'Query', fields };
+    const layers = [
+      { id: 'schools', layerName: 'Schools' },
+      { id: 'lots', url: hosted, layerName: 'Lots' },
+    ];
+    const result = messages(await convert('Screening', { layers }));
+    const open = messages(await convert('Screening', { layers: layers.slice(0, 1) }));
+    responses[SCHOOLS] = known;
+    expect(result).toContain('hosted layers: Lots.');
+    expect(open).not.toContain('hosted layers');
+  });
+
+  it('does not turn District Lookup into a search that loses its places', async () => {
+    const result = await convert('DistrictLookup', { precinctLayerInfo: { id: 'lots' } });
+    expect(byUri(result.config, 'near-me')).toBeUndefined();
+    expect(messages(result)).toContain('not the place related to it');
   });
 });

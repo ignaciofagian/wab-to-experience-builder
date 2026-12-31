@@ -665,6 +665,7 @@ export const widgetConverters: Record<string, WidgetConverter> = {
 export const MANUAL_REPLACEMENTS: Record<string, string> = {
   Analysis: 'Analysis widget',
   BusinessAnalyst: 'Business Analyst widget',
+  DistrictLookup: 'Near Me widget, which finds the area but not the place related to it',
   DistanceAndDirection: 'Draw widget, with its measurements',
   ElevationProfile: 'Elevation Profile widget',
   GeoLookup: 'Analysis widget, to join the areas to points loaded with the Add Data widget',

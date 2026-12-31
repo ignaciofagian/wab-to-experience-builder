@@ -70,6 +70,8 @@ interface Setup {
   filters?: Json;
   /** Label of the tab where the reader adds a file to use as the place. */
   upload?: string;
+  /** The results were meant to be taken out of the app. */
+  exports?: boolean;
   /** What has no counterpart. */
   lost: string[];
 }
@@ -182,6 +184,7 @@ function screeningSetup(config: Json): Setup {
   const tool = (name: string): boolean => draws && config[name] !== false;
   const isOther = (value: unknown, usual: string): boolean => (text(value) ?? usual) !== usual;
   return {
+    exports: true,
     analyses: list(config.layers).map((layer) => {
       const shown = Object.entries(obj(layer.selectedFields)).filter(([, field]) => obj(field).visible);
       const { sortingField, sortOrder } = obj(layer.sortInfo);
@@ -289,6 +292,7 @@ function situationSetup(config: Json, app: AppBuilder, label: string): Setup {
   if (config.snapshotEnabled === true) lost.add('the snapshots');
   if (Number(range.maximum) > 0) lost.add(`the largest distance allowed (${Number(range.maximum)})`);
   return {
+    exports: true,
     analyses,
     search: { sources: [obj(config.geocodeService)].filter(({ url }) => text(url)) },
     heading: text(config.locateIncidentLabel) ?? text(config.incidentLabel),
@@ -319,6 +323,7 @@ function notificationSetup(config: Json, app: AppBuilder): Setup {
   const all = obj(config.addresseeSourceSettings).sources;
   const sources = chosen(Array.isArray(all) ? all : []).map(obj);
   return {
+    exports: true,
     analyses: sources.map((source) => {
       const name = text(source.name);
       return { type: 'proximity', id: name && app.layerByTitle(name), url: text(source.url), label: name };
@@ -335,36 +340,6 @@ function notificationSetup(config: Json, app: AppBuilder): Setup {
         ? ['the addresses of related records']
         : []),
     ],
-  };
-}
-
-function districtSetup(config: Json): Setup {
-  const district = obj(config.precinctLayerInfo);
-  const venue = obj(config.pollingPlaceLayerInfo);
-  const also = config.enableDirection === true ? ', nor the way to it' : '';
-  return {
-    analyses: [
-      {
-        type: 'proximity',
-        id: text(district.id),
-        url: text(district.url),
-        label: text(district.title),
-        intersects: true,
-      },
-    ],
-    search: obj(config.searchSourceSettings),
-    noResults: text(config.errorMessage),
-    highlight: text(config.highlightColor),
-    distance: 0,
-    unit: undefined,
-    showDistance: false,
-    tools: { point: true, line: false, polygon: false },
-    clicks: config.showLocationTool === false,
-    hiddenLayers: 'analyze',
-    lost:
-      venue.url || venue.id
-        ? [`the place of ${text(venue.title) ?? 'another layer'} related to the area${also}`]
-        : [],
   };
 }
 
@@ -510,6 +485,7 @@ async function convertSetup(
   const outputs: string[] = [];
   const sources = new Map<string, DataSourceRef>();
   const layersInfo: Json[] = [];
+  const closed = new Set<string>();
   for (const analysis of setup.analyses) {
     const undo = app.checkpoint();
     const layer = await findLayer(app, analysis.id, analysis.url, analysis.label);
@@ -520,6 +496,10 @@ async function convertSetup(
       app.report.warn('widget', label, `The layer ${name} is not in the web map and was left out.`);
       continue;
     }
+    // Experience Builder asks for this permission in the layers hosted in ArcGIS Online.
+    const { known: isKnown, capabilities, url = '' } = layer.info;
+    if (isKnown && !/Extract/i.test(capabilities) && /\/\/services\d*\.arcgis\.com\//i.test(url))
+      closed.add(name);
     const { info, fields } = analysisInfo(analysis, layer, setup, layersInfo.length);
     const { fields: _, ...ref } = layer.ref;
     layersInfo.push({ useDataSource: ref, label: name, analysisInfo: info });
@@ -607,6 +587,12 @@ async function convertSetup(
   );
   const lost = setup.lost.length > 0 ? ` Not carried over: ${setup.lost.join(', ')}.` : '';
   app.report.warn('widget', label, `Converted to Near Me: check its analyses.${lost}`);
+  if (setup.exports && closed.size > 0)
+    app.report.warn(
+      'widget',
+      label,
+      `To export the results, allow it in the settings of the hosted layers: ${[...closed].join(', ')}.`,
+    );
   if (setup.directions)
     app.report.warn(
       'widget',
@@ -668,12 +654,7 @@ async function withTools(label: string, id: string, setup: Setup, context: Widge
 }
 
 type Setups = Record<
-  | 'NearMe'
-  | 'Screening'
-  | 'SituationAwareness'
-  | 'IncidentAnalysis'
-  | 'PublicNotification'
-  | 'DistrictLookup',
+  'NearMe' | 'Screening' | 'SituationAwareness' | 'IncidentAnalysis' | 'PublicNotification',
   (config: Json, app: AppBuilder, label: string) => Setup
 >;
 
@@ -683,7 +664,6 @@ const SETUPS: Setups = {
   SituationAwareness: situationSetup,
   IncidentAnalysis: situationSetup,
   PublicNotification: notificationSetup,
-  DistrictLookup: districtSetup,
 };
 
 /** Converters of the widgets that become Near Me; its filters go through the one of the Filter widget. */

@@ -128,9 +128,19 @@ export function themeDesign(app: WabConfig): ThemeDesign {
   return DESIGNS[app.theme?.name ?? ''] ?? FOLDABLE;
 }
 
+/** Writes a color as `#rrggbb`; nothing when it is not a color, as the `no-color` of some themes. */
+export function hexOf(color: string | undefined): string | undefined {
+  const value = color?.trim() ?? '';
+  if (/^#[0-9a-f]{6}$/i.test(value)) return value;
+  if (/^#[0-9a-f]{3}$/i.test(value)) return value.replace(/[0-9a-f]/gi, '$&$&');
+  const [, ...parts] = /^rgba?\(\s*(\d+)[\s,]+(\d+)[\s,]+(\d+)/i.exec(value) ?? [];
+  if (parts.length === 0) return undefined;
+  return `#${parts.map((part) => Math.min(255, Number(part)).toString(16).padStart(2, '0')).join('')}`;
+}
+
 /** The color the author picked, or the one of the named style. */
 export function themeColor(app: WabConfig): string {
   const { colors } = themeDesign(app);
-  const custom = app.theme?.customStyles?.mainBackgroundColor;
+  const custom = hexOf(app.theme?.customStyles?.mainBackgroundColor);
   return custom || colors[app.theme?.styles?.[0] ?? 'default'] || colors.default || '#485566';
 }

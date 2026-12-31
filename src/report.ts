@@ -70,15 +70,20 @@ export const LEVEL_TITLES: Record<IssueLevel, string> = {
   info: 'Notes',
 };
 
+/** Names come from the app: they must not add HTML or lines to the report. */
+function escapeText(text: string): string {
+  return text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/\r?\n/g, ' ');
+}
+
 function escapeCell(text: string): string {
-  return text.replace(/\|/g, '\\|').replace(/\r?\n/g, ' ');
+  return escapeText(text).replace(/\|/g, '\\|');
 }
 
 export function reportToMarkdown(report: MigrationReport, summary: ReportSummary): string {
   const lines = [
-    `# Migration report: ${summary.title}`,
+    `# Migration report: ${escapeText(summary.title)}`,
     '',
-    `- Source: ${summary.source}`,
+    `- Source: ${escapeText(summary.source)}`,
     `- Generated: ${summary.generatedAt}`,
     `- Widgets migrated: ${report.converted.length}`,
     `- Widgets created: ${summary.widgets}`,
@@ -110,10 +115,6 @@ export function reportToMarkdown(report: MigrationReport, summary: ReportSummary
 /** Name for the files of an app. */
 export function slugify(value: string): string {
   const plain = value.normalize('NFKD').replace(/\p{M}/gu, '').toLowerCase();
-  return (
-    plain
-      .replace(/[^a-z0-9]+/g, '-')
-      .replace(/^-+|-+$/g, '')
-      .slice(0, 60) || 'app'
-  );
+  const words = plain.replace(/[^\p{L}\p{N}]+/gu, '-').replace(/^-+|-+$/g, '');
+  return [...words].slice(0, 60).join('') || 'app';
 }

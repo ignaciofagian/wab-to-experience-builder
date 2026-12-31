@@ -120,25 +120,35 @@ export class HttpArcGisClient implements ArcGisClient {
         signal: AbortSignal.timeout(this.options.timeoutMs ?? 20_000),
       });
     } catch (error) {
-      if ((error as Error).name === 'TimeoutError') this.silentHosts.add(target.host);
-      throw new ArcGisRequestError(`Request failed: ${(error as Error).message}`, displayUrl, undefined, {
-        cause: error,
-      });
+      throw this.networkError(error, target, displayUrl);
     }
     if (!response.ok) throw new ArcGisRequestError(`HTTP ${response.status}`, displayUrl, response.status);
     return response;
   }
 
+  private networkError(error: unknown, target: URL, displayUrl: string): ArcGisRequestError {
+    const { name, message } = error as Error;
+    if (name === 'TimeoutError') this.silentHosts.add(target.host);
+    return new ArcGisRequestError(`Request failed: ${message}`, displayUrl, undefined, { cause: error });
+  }
+
   private async requestJson<T>(target: URL, displayUrl: string): Promise<T> {
     const response = await this.request(target, displayUrl);
+    let content: string;
+    try {
+      content = await response.text();
+    } catch (error) {
+      // The connection can also fail halfway through the answer.
+      throw this.networkError(error, target, displayUrl);
+    }
     let body: unknown;
     try {
-      body = await response.json();
+      body = JSON.parse(content);
     } catch {
       throw new ArcGisRequestError('Response is not JSON', displayUrl);
     }
-    if (body && typeof body === 'object' && 'error' in body) {
-      const error = (body as { error: { message?: string; code?: number } }).error;
+    if (body && typeof body === 'object' && 'error' in body && body.error) {
+      const error = body.error as { message?: string; code?: number };
       throw new ArcGisRequestError(error.message || 'ArcGIS error', displayUrl, error.code);
     }
     return body as T;

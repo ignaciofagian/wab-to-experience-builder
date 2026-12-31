@@ -168,10 +168,12 @@ async function convertCondition(
   return { expression, ref };
 }
 
-const layerList: WidgetConverter = (config, label, { app }) => {
-  const hidden = Object.entries(obj(config.layerOptions))
-    .filter(([, options]) => obj(options).display === false)
-    .flatMap(([id]) => app.mapLayerPath(id) ?? []);
+const layerList: WidgetConverter = async (config, label, { app }) => {
+  const options = Object.entries(obj(config.layerOptions));
+  const hidden = await pathsOf(
+    app,
+    options.filter(([, option]) => obj(option).display === false).map(([id]) => id),
+  );
   return app.addWidget({
     uri: 'widgets/arcgis/map-layers/',
     label,
@@ -356,12 +358,12 @@ const print: WidgetConverter = async (config, label, { app, title }) => {
   });
 };
 
-const swipe: WidgetConverter = (config, label, { app }) => {
+const swipe: WidgetConverter = async (config, label, { app }) => {
   // The mode is saved as `mult`; older apps only had one layer and saved none.
   const ids = String(config.layerMode).startsWith('mult') ? config.defaultLayers : [config.layer];
   if (config.style === 'scope')
     app.report.warn('widget', label, 'The spyglass was replaced by a vertical bar.');
-  const paths = (Array.isArray(ids) ? ids : []).flatMap((id) => app.mapLayerPath(String(id)) ?? []);
+  const paths = await pathsOf(app, Array.isArray(ids) ? ids : []);
   if (paths.length === 0) {
     app.report.unsupported('widget', label, 'Its layers are not in the web map; the widget was dropped.');
     return undefined;
@@ -383,20 +385,83 @@ const swipe: WidgetConverter = (config, label, { app }) => {
 
 /** Data source paths of the layers with these ids that are in the web map. */
 async function pathsOf(app: AppBuilder, ids: readonly unknown[]): Promise<string[]> {
-  const paths = await Promise.all(ids.map((id) => app.pathInMap(String(id))));
+  const known = ids.filter((id) => typeof id === 'string' && id !== '') as string[];
+  const paths = await Promise.all(known.map((id) => app.pathInMap(id)));
   return paths.flatMap((path) => path ?? []);
+}
+
+const tableFields = (layer: Json): Json[] => list(obj(layer.layer).fields).filter(({ name }) => text(name));
+
+/** Settings of a layer of the table that shows only some of its fields. */
+async function tableLayer(app: AppBuilder, layer: Json): Promise<Json[]> {
+  const id = text(layer.id);
+  const path = id && (await app.pathInMap(id));
+  if (!path) return [];
+  const url = text(obj(layer.layer).url);
+  const info = await app.layerInfo(id, url);
+  // The table also listed fields of related layers, which this one does not have.
+  const exists = ({ name }: Json): boolean => !info.known || info.fields.some((field) => field.name === name);
+  const fields = tableFields(layer).filter((field) => field.show !== false && exists(field));
+  if (fields.length === 0) return [];
+  const name = text(layer.name) ?? app.layerTitle(id) ?? id;
+  const names = fields.map((field) => String(field.name));
+  const ref = await app.layerRef(id, url, name, names);
+  const describe = (field: string, alias: string): Json => ({
+    jimuName: field,
+    name: field,
+    type: info.type(field),
+    esriType: info.esriType(field),
+    alias,
+  });
+  const shown = fields.map((field) => ({
+    ...describe(String(field.name), text(field.alias) ?? info.alias(String(field.name))),
+    visible: true,
+  }));
+  return [
+    {
+      id: path,
+      name,
+      useDataSource: ref,
+      allFields: info.known
+        ? info.fields.map((field) => describe(field.name, info.alias(field.name)))
+        : shown,
+      tableFields: shown,
+      overrideGeneralSettings: false,
+      enableAttachments: false,
+      enableEdit: false,
+      allowCsv: false,
+      enableSearch: false,
+      searchFields: [],
+      enableRefresh: true,
+      enableShowHideColumn: true,
+      enableSelect: true,
+      enableDelete: false,
+      selectMode: 'SINGLE',
+      showCount: true,
+      headerFontSetting: { backgroundColor: '', fontSize: 14, bold: false, color: '' },
+      columnSetting: { responsiveType: 'FIXED', columnWidth: 200, wrapText: false, textAlign: 'start' },
+      layerHonorMode: 'CUSTOM',
+    },
+  ];
 }
 
 const attributeTable: WidgetConverter = async (config, label, { app }) => {
   const layers = list(config.layerInfos);
   const shown = layers.filter((layer) => layer.show !== false);
+  if (layers.length > 0 && shown.length === 0) {
+    app.report.unsupported('widget', label, 'All its layers were hidden; the widget was dropped.');
+    return undefined;
+  }
+  const partial = shown.filter((layer) => tableFields(layer).some(({ show }) => show === false));
   const paths =
-    shown.length < layers.length
+    shown.length < layers.length || partial.length > 0
       ? await pathsOf(
           app,
           shown.map(({ id }) => id),
         )
       : [];
+  await app.readLayers({ urls: partial.map((layer) => obj(layer.layer).url) });
+  const layersConfig = (await Promise.all(partial.map((layer) => tableLayer(app, layer)))).flat();
   return app.addWidget({
     uri: 'widgets/common/table/',
     label,
@@ -408,7 +473,7 @@ const attributeTable: WidgetConverter = async (config, label, { app }) => {
               [MAP_VIEW_ID]: {
                 customizeLayers: true,
                 customJimuLayerViewIds: paths.map(layerViewId),
-                layersConfig: [],
+                layersConfig,
               },
             }
           : {},
@@ -562,17 +627,23 @@ export const widgetConverters: Record<string, WidgetConverter> = {
     const lost = await pathsOf(app, hidden);
     const isHidden = (path: string): boolean =>
       lost.some((one) => path === one || path.startsWith(`${one}-`));
+    const known = app.layerPaths();
+    // Without the web map there is no list of layers to choose from.
+    const isUnread = hidden.length > 0 && known.length === 0;
+    if (isUnread || lost.some((path) => !known.some((one) => one === path || one.startsWith(`${path}-`))))
+      app.report.warn(
+        'widget',
+        label,
+        'Some layers hidden in it are shown again: hide them in its settings.',
+      );
     const layers =
-      lost.length > 0
+      lost.length > 0 && !isUnread
         ? {
             [MAP_VIEW_ID]: {
               isEnabled: true,
               hiddenJimuLayerViewIds: [],
               // The legend lists only the layers named here.
-              showJimuLayerViewIds: app
-                .layerPaths()
-                .filter((path) => !isHidden(path))
-                .map(layerViewId),
+              showJimuLayerViewIds: known.filter((path) => !isHidden(path)).map(layerViewId),
               showRuntimeAddedLayers: true,
             },
           }

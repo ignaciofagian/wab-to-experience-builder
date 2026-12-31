@@ -41,6 +41,10 @@ const STYLES = new Set([
 /** Pixels of the sizes 1 to 7 of the old `font` tag. */
 const FONT_SIZES = ['10px', '13px', '16px', '18px', '24px', '32px', '48px'];
 
+/** A tag: its quoted attributes may contain `>`. One with an unclosed quote ends at the first `>`. */
+const TAG = /<\/?[a-zA-Z](?:"[^"<]*"|'[^'<]*'|[^'"<>])*>|<\/?[a-zA-Z][^>]*>|[^<]+|</g;
+const MEDIA = /<(iframe|video|audio|object|embed)\b([^>]*)>/gi;
+
 const attributeText = (value: string): string => value.replace(/"/g, '&quot;');
 
 function readAttributes(source: string): Map<string, string> {
@@ -68,7 +72,23 @@ const styleAttribute = (styles: Array<[string, string]>): string =>
     ? ` style="${attributeText(styles.map(([name, value]) => `${name}: ${value};`).join(' '))}"`
     : '';
 
-export function convertHtml(html: string, assetUrl: (url: string) => string): string {
+/** Address of a link the reader can follow, if it is one. */
+export function linkAddress(value: string | undefined): string | undefined {
+  const url = (value ?? '').trim();
+  if (url.startsWith('//')) return `https:${url}`;
+  return /^(https?:|mailto:|tel:)/i.test(url) ? url : undefined;
+}
+
+/** `onLost` gets what the text widget cannot show. */
+export function convertHtml(
+  html: string,
+  assetUrl: (url: string) => string,
+  onLost: (what: string) => void = () => {},
+): string {
+  for (const [, tag = '', source = ''] of html.matchAll(MEDIA)) {
+    const attributes = readAttributes(source);
+    onLost(`${tag.toLowerCase()} ${attributes.get('src') ?? attributes.get('data') ?? ''}`.trim());
+  }
   const source = html.replace(/<!--[\s\S]*?-->/g, '').replace(DROPPED_CONTENT, '');
   let output = '';
   /** Open paragraph, heading or list item, and what it has so far. */
@@ -105,7 +125,7 @@ export function convertHtml(html: string, assetUrl: (url: string) => string): st
     block.filled ||= visible;
   };
 
-  for (const [token] of source.matchAll(/<\/?[a-zA-Z][^>]*>|[^<]+|</g)) {
+  for (const [token] of source.matchAll(TAG)) {
     const match = /^<(\/?)([a-zA-Z][\w:-]*)([\s\S]*?)\/?>$/.exec(token);
     if (!match) {
       add(token === '<' ? '&lt;' : token, token.replace(/&nbsp;/g, ' ').trim() !== '');
@@ -121,7 +141,9 @@ export function convertHtml(html: string, assetUrl: (url: string) => string): st
       const src = attributes.get('src');
       if (!src) continue;
       const alt = attributes.get('alt');
-      const width = /^\d+/.exec(attributes.get('width') ?? readStyles(attributes).get('width') ?? '')?.[0];
+      const size = attributes.get('width') ?? readStyles(attributes).get('width') ?? '';
+      const [, amount, unit = ''] = /^\s*(\d+)(?:\.\d+)?\s*(%?)/.exec(size) ?? [];
+      const width = amount && `${amount}${unit}`;
       add(
         `<img src="${attributeText(assetUrl(src))}"${alt ? ` alt="${attributeText(alt)}"` : ''}${width ? ` width="${width}"` : ''}>`,
         true,
@@ -182,7 +204,8 @@ export function convertHtml(html: string, assetUrl: (url: string) => string): st
         if (size) styles.unshift(['font-size', size]);
       }
       const href = tag === 'a' ? attributes.get('href') : undefined;
-      const link = href && /^(https?:|mailto:|tel:)/i.test(href) ? href : undefined;
+      const link = linkAddress(href);
+      if (href?.trim() && !link && !href.trim().startsWith('#')) onLost(`link ${href.trim()}`);
       const open =
         `<${target}` +
         (link ? ` href="${attributeText(link)}" target="_blank" rel="noopener noreferrer"` : '') +

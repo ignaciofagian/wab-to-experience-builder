@@ -46,4 +46,15 @@ describe('HttpArcGisClient', () => {
       'The server did not answer before',
     ]);
   });
+
+  it('accepts answers with an empty error and tells a slow answer from a wrong one', async () => {
+    const empty = new HttpArcGisClient({ fetch: async () => Response.json({ error: null, id: 1 }) });
+    await expect(empty.getJson('https://example.com/a')).resolves.toMatchObject({ id: 1 });
+
+    const body = new ReadableStream({
+      start: (controller) => controller.error(new DOMException('Too slow', 'TimeoutError')),
+    });
+    const slow = new HttpArcGisClient({ fetch: async () => new Response(body) });
+    await expect(slow.getJson('https://example.com/b')).rejects.toThrow('Too slow');
+  });
 });

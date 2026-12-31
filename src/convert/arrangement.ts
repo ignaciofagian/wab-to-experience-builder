@@ -200,6 +200,11 @@ export function buttonRows(buttons: readonly MapButton[]): MapButton[][] {
   for (const line of lines.values()) {
     let row: MapButton[] = [];
     for (const button of [...line].sort((one, other) => offset(one) - offset(other))) {
+      // A place in percentages has no distance to the others.
+      if (!Number.isFinite(offset(button))) {
+        rows.push([button]);
+        continue;
+      }
       const [first, second] = row;
       const last = row.at(-1);
       const gap = last ? offset(button) - offset(last) : 0;

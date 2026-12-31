@@ -13,9 +13,12 @@ import {
   type ControllerOptions,
   type MapButton,
 } from './convert/arrangement.ts';
-import { themeColor, themeDesign } from './convert/themes.ts';
+import { hexOf, themeColor, themeDesign } from './convert/themes.ts';
+import { linkAddress } from './convert/html.ts';
 import { addHtml, addImage, escapeHtml, type WidgetContext } from './convert/helpers.ts';
 import { MANUAL_REPLACEMENTS, widgetConverters, widgetName } from './convert/widgets.ts';
+import { cleanApp } from './clean.ts';
+import { text } from './json.ts';
 import type { ResolvedInput } from './input.ts';
 import type { MigrationLog } from './log.ts';
 import { MigrationReport } from './report.ts';
@@ -50,7 +53,7 @@ export function plainText(value: string | undefined): string {
 
 /** Relative luminance of a `#rrggbb` color. */
 function luminance(color: string): number | undefined {
-  const match = /^#?([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i.exec(color);
+  const match = /^#([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i.exec(hexOf(color) ?? '');
   if (!match) return undefined;
   const [red = 0, green = 0, blue = 0] = match.slice(1).map((part) => {
     const channel = parseInt(part, 16) / 255;
@@ -105,7 +108,8 @@ export async function migrate(
   client: ArcGisClient,
   log?: MigrationLog,
 ): Promise<MigrationResult> {
-  const { app: source, portalUrl, appItemId } = input;
+  const { portalUrl, appItemId } = input;
+  const source = cleanApp(input.app);
   const report = new MigrationReport(log);
   const app = new AppBuilder(client, report, input.webMap);
   const title = plainText(source.title) || 'Web AppBuilder app';
@@ -122,6 +126,19 @@ export async function migrate(
     );
   }
 
+  for (const file of input.missingFiles ?? [])
+    report.warn('app', file, 'This settings file could not be read: its widget has the default settings.');
+
+  const deadLinks = (source.links ?? []).filter((link) => !linkAddress(link.url));
+  if (deadLinks.length > 0)
+    report.warn(
+      'app',
+      'Header links',
+      `Left out, as their address leads nowhere: ${deadLinks.map((link) => plainText(link.label) || link.url || 'without label').join(', ')}.`,
+    );
+
+  const isLocal = !appItemId && !/^https?:/i.test(input.source);
+  const localFiles = new Set<string>();
   const context: WidgetContext = {
     app,
     title,
@@ -130,8 +147,11 @@ export async function migrate(
       const known = url.replace(/\$\{(itemId|appId)\}/g, appItemId ?? '');
       if (/^(https?:|data:)/i.test(known)) return known;
       if (known.startsWith('//')) return `https:${known}`;
-      const base = /^https?:/i.test(input.source) ? input.source : `${portalUrl}/`;
-      return new URL(known, appItemId ? `${portalUrl}/apps/webappviewer/` : base).href;
+      if (isLocal) {
+        localFiles.add(known);
+        return known;
+      }
+      return new URL(known, appItemId ? `${portalUrl}/apps/webappviewer/` : input.source).href;
     },
   };
 
@@ -153,8 +173,7 @@ export async function migrate(
   const mapButtons: MapButton[] = [];
   const buttons: string[] = [];
   const openAtStart: string[] = [];
-  let tableId: string | undefined;
-  let tableIsOpen = false;
+  const tables: Array<{ id: string; open: boolean }> = [];
   let headerSearch: string | undefined;
   // The floating header moves aside to leave room for the tools of the map.
   const shift = design.header === 'floating' ? 45 : 0;
@@ -170,14 +189,17 @@ export async function migrate(
       return undefined;
     }
     const config = widget.config && typeof widget.config === 'object' ? widget.config : {};
+    const undo = app.checkpoint();
     try {
       if (name !== 'AttributeTable') await app.readLayers(config);
       const id = await converter(config, label, context);
       const icon = id && ownIcon(widget.icon, context);
       if (id && icon) app.widgets[id] = { ...app.widgets[id], icon } as ExbWidget;
       if (id) report.done(name, label, widgetKind(app.widgets[id]?.uri));
+      else undo();
       return id;
     } catch (error) {
+      undo();
       report.unsupported('widget', label, `Conversion failed: ${(error as Error).message}`);
       return undefined;
     }
@@ -223,7 +245,7 @@ export async function migrate(
     const isPlaced = [position.left, position.right].some((value) => value !== undefined);
     if (name === 'Search') {
       const inHeader = position.relativeTo === 'browser' && Number(position.top) < 10;
-      if (inHeader && hasHeader && design.header === 'bar') headerSearch = id;
+      if (inHeader && hasHeader && design.header === 'bar' && !headerSearch) headerSearch = id;
       else {
         const spans = position.left !== undefined && position.right !== undefined;
         // Launchpad shows the search inside its header.
@@ -238,8 +260,7 @@ export async function migrate(
       const lifted = typeof bottom === 'number' && bottom < 58 ? { ...position, bottom: 58 } : position;
       onMap.push(pin(id, isPlaced ? lifted : { left: 7, bottom: 58 }, 320, 32));
     } else if (name === 'AttributeTable') {
-      tableId = id;
-      tableIsOpen = widget.openAtStart === true;
+      tables.push({ id, open: widget.openAtStart === true });
     } else if (isPlaced) {
       mapButtons.push({ id, position, open: widget.openAtStart === true });
     } else {
@@ -248,7 +269,12 @@ export async function migrate(
     }
   }
   const showsPool = design.controller !== 'none';
-  if (!showsPool && source.widgetPool?.widgets?.some(({ visible }) => visible !== false))
+  const poolGroups = (source.widgetPool?.groups ?? []).filter(({ visible }) => visible !== false);
+  const pooled = [
+    ...(source.widgetPool?.widgets ?? []),
+    ...poolGroups.flatMap(({ widgets = [] }) => widgets),
+  ];
+  if (!showsPool && pooled.some(({ visible }) => visible !== false))
     report.info(
       'app',
       'Widget pool',
@@ -257,7 +283,7 @@ export async function migrate(
   for (const widget of showsPool ? (source.widgetPool?.widgets ?? []) : []) {
     if (widget.visible !== false) await addButton(widget);
   }
-  for (const group of showsPool ? (source.widgetPool?.groups ?? []) : []) {
+  for (const group of showsPool ? poolGroups : []) {
     const widgets = (group.widgets ?? []).filter((widget) => widget.visible !== false);
     if (widgets.length > 1)
       report.warn('app', group.label || 'Widget group', 'The widgets of this group became separate buttons.');
@@ -295,7 +321,8 @@ export async function migrate(
   const page: LayoutItem[] = [];
   const mapInset = { left: '0px', right: '0px', top: '0px', bottom: '0px' };
   const kind = design.controller === 'header' && !hasHeader ? 'launchpad' : design.controller;
-  if (buttons.length > 0) {
+  // These two showed the title over the map, with or without buttons.
+  if (buttons.length > 0 || kind === 'box' || kind === 'dart') {
     const count = buttons.length;
     if (kind === 'header') {
       const button = design.whiteHeader ? 45 : 40;
@@ -339,45 +366,49 @@ export async function migrate(
         `<p><span style="color: ${iconColor}; font-size: 20px;">${escapeHtml(title)}</span></p>`,
         { padding: { unit: 'px', number: [18, 20, 0, 20] } },
       );
-      const id = addController(
-        app,
-        controllerPanels,
-        buttons,
-        themed({
-          button: 48,
-          step: 56,
-          icon: 24,
-          shape: 'circle',
-          align: 'center',
-          panel: panel(
-            'TOP_RIGHT',
-            340,
-            atBottom ? { top: '0px', bottom: '160px' } : { top: '160px', bottom: '0px' },
-          ),
-        }),
-      );
+      const id =
+        count > 0 &&
+        addController(
+          app,
+          controllerPanels,
+          buttons,
+          themed({
+            button: 48,
+            step: 56,
+            icon: 24,
+            shape: 'circle',
+            align: 'center',
+            panel: panel(
+              'TOP_RIGHT',
+              340,
+              atBottom ? { top: '0px', bottom: '160px' } : { top: '160px', bottom: '0px' },
+            ),
+          }),
+        );
       const edge = { right: 0, ...(atBottom ? { bottom: 0 } : { top: 0 }) };
       onMap.push(pin(heading, edge, 340, 160));
       app.addStyle(heading, background(color));
-      onMap.push(pin(id, { right: 10, ...(atBottom ? { bottom: 30 } : { top: 80 }) }, 320, 50));
+      if (id) onMap.push(pin(id, { right: 10, ...(atBottom ? { bottom: 30 } : { top: 80 }) }, 320, 50));
     } else if (kind === 'dart') {
       const heading = addHtml(
         context,
         'Title',
         `<p><span style="color: #ffffff; font-size: 28px;">${escapeHtml(title)}</span></p>`,
       );
-      const id = addController(
-        app,
-        controllerPanels,
-        buttons,
-        themed({ button: 40, step: 48, shape: 'circle', sizes: sameSize(buttons, 320, 450) }),
-      );
+      const id =
+        count > 0 &&
+        addController(
+          app,
+          controllerPanels,
+          buttons,
+          themed({ button: 40, step: 48, shape: 'circle', sizes: sameSize(buttons, 320, 450) }),
+        );
       const across = { left: false, right: false, top: true, bottom: false, width: 'STRETCH' };
       const bar = { left: '0px', right: '0px', bottom: '36px', height: '100px' };
       const style = { ...background('rgba(0,0,0,0.5)'), padding: { unit: 'px', number: [8, 10, 0, 10] } };
       onMap.push(place(heading, bar, across));
       app.addStyle(heading, style);
-      onMap.push(place(id, { left: '10px', right: '10px', bottom: '42px', height: '46px' }, across));
+      if (id) onMap.push(place(id, { left: '10px', right: '10px', bottom: '42px', height: '46px' }, across));
     } else {
       const button = 40;
       const width = count * (button + 10);
@@ -433,13 +464,14 @@ export async function migrate(
     );
     const { top, bottom } = first.position;
     const edge = isLeft ? first : (row.at(-1) ?? first);
+    const place = isLeft ? edge.position.left : edge.position.right;
     const position = {
-      ...(isLeft ? { left: offset(edge) } : { right: offset(edge) }),
+      ...(isLeft ? { left: place } : { right: place }),
       ...(top === undefined ? { bottom: bottom ?? 10 } : { top }),
     };
     onMap.push(pin(id, position, row.length * step, design.mapButton + 4));
   }
-  if (tableId) {
+  if (tables.length > 0) {
     // The table opened from the bottom edge, as wide as the window.
     const table = panel('BOTTOM_LEFT', 0, {
       left: '0px',
@@ -448,14 +480,16 @@ export async function migrate(
       widthMode: 'STRETCH',
       heightMode: 'CUSTOM',
     });
-    const open = tableIsOpen ? [tableId] : [];
+    const ids = tables.map(({ id }) => id);
+    const open = tables.filter((table) => table.open).map(({ id }) => id);
+    const width = 36 * ids.length;
     const options = themed({ open, button: 32, step: 36, icon: 16, panel: table });
-    const id = addController(app, controllerPanels, [tableId], options);
+    const id = addController(app, controllerPanels, ids, options);
     const auto = { left: false, right: true, top: true, bottom: false };
     const taken = buttons.length > 0 && ['launchpad', 'dart', 'box'].includes(kind);
-    if (taken) onMap.push(pin(id, { right: 20, bottom: kind === 'dart' ? 146 : 180 }, 36, 36));
+    if (taken) onMap.push(pin(id, { right: 20, bottom: kind === 'dart' ? 146 : 180 }, width, 36));
     else {
-      onMap.push(place(id, { bottom: '0px', width: '36px', height: '36px' }, auto, true));
+      onMap.push(place(id, { bottom: '0px', width: `${width}px`, height: '36px' }, auto, true));
     }
   }
 
@@ -514,6 +548,12 @@ export async function migrate(
           textColor: barText,
         }
       : undefined;
+  if (localFiles.size > 0)
+    report.warn(
+      'app',
+      'Images',
+      `They are files of the app folder: copy them to a server and set their address. ${[...localFiles].join(', ')}`,
+    );
   const hasFooter = themeWidget('Footer') !== undefined && themeWidget('Footer')?.visible !== false;
 
   const config: ExbConfig = {
@@ -592,13 +632,23 @@ async function dockWidgets(
   const items: LayoutItem[] = [];
   const cells = new Map<string, Array<{ id: string; label: string }>>();
   const groups = (source.widgetOnScreen?.groups ?? []).filter(({ visible }) => visible !== false);
+  const grid = source.layoutDefinition?.layout?.config?.content;
+  const keys = new Set(['map', ...groups.map(({ id = '' }) => id)]);
+  const inGrid = grid && new Set(gridCells(grid, keys).map(({ id }) => id));
   for (const group of groups) {
-    const widgets: Array<{ id: string; label: string }> = [];
+    const key = group.id ?? '';
+    if (inGrid && !inGrid.has(key)) {
+      for (const widget of group.widgets ?? [])
+        if (widget.uri && widget.visible !== false)
+          app.report.unsupported('widget', widgetLabel(widget), 'It has no place in the grid of the app.');
+      continue;
+    }
+    const widgets = cells.get(key) ?? [];
     for (const widget of group.widgets ?? []) {
       const id = widget.visible === false ? undefined : await convert(widget);
       if (id) widgets.push({ id, label: widget.label?.trim() || widgetName(widget) });
     }
-    if (widgets.length > 0) cells.set(group.id ?? '', widgets);
+    if (widgets.length > 0) cells.set(key, widgets);
   }
   if (cells.size === 0) return { items };
   const titleColor = readableOn(color);
@@ -646,7 +696,6 @@ async function dockWidgets(
       if (!app.widgets[id]?.style?.background) app.addStyle(id, background('#ffffff'));
   };
 
-  const grid = source.layoutDefinition?.layout?.config?.content;
   if (grid) {
     let map: LayoutItem | undefined;
     const seen = new Set<string>();
@@ -708,12 +757,12 @@ const headingHtml = (source: WabConfig, title: string, color: string, size: numb
 };
 
 function linksHtml(source: WabConfig, color: string): { html: string; width: number } | undefined {
-  const links = (source.links ?? []).filter((link) => /^https?:/i.test(link.url ?? ''));
+  const links = (source.links ?? []).filter((link) => linkAddress(link.url));
   if (links.length === 0) return undefined;
   const labels = links.map((link) => plainText(link.label) || link.url || '');
   const anchors = links.map(
     (link, index) =>
-      `<a href="${escapeHtml(link.url ?? '')}" target="_blank" rel="noopener noreferrer">` +
+      `<a href="${escapeHtml(linkAddress(link.url) ?? '')}" target="_blank" rel="noopener noreferrer">` +
       `<span style="color: ${color};">${escapeHtml(labels[index] ?? '')}</span></a>`,
   );
   return { html: `<p>${anchors.join(' &nbsp; ')}</p>`, width: textWidth(labels.join('    '), 16) + 16 };
@@ -810,7 +859,7 @@ function floatingHeader(
 
 function addSplash(widget: WabWidget, context: WidgetContext): void {
   const { app } = context;
-  const config = typeof widget.config === 'object' ? widget.config : {};
+  const config = widget.config && typeof widget.config === 'object' ? widget.config : {};
   const splash = (config.splash ?? {}) as {
     splashContent?: string;
     requireConfirm?: boolean;
@@ -820,17 +869,17 @@ function addSplash(widget: WabWidget, context: WidgetContext): void {
     size?: { mode?: string; percent?: string; wh?: { w?: number; h?: number } };
     background?: { mode?: string; color?: string; transparency?: number };
   };
-  if (!splash.splashContent) return;
+  const content = text(splash.splashContent);
+  if (!content) return;
   const { mode, percent = '50%', wh } = splash.size ?? {};
   const fixed = mode === 'wh' && wh?.w && wh.h;
   const width = fixed ? `${wh.w}px` : percent;
   const height = fixed ? `${wh.h}px` : percent;
   const box = { position: 'MIDDLE_CENTER', heightMode: 'CUSTOM', widthMode: 'CUSTOM' };
   const { mode: paint, color, transparency = 0 } = splash.background ?? {};
-  const background = paint === 'color' && color ? color : '#ffffff';
+  const background = (paint === 'color' && text(color)) || '#ffffff';
   const textColor = readableOn(background);
   // Text without a color of its own is dark, which a dark background would hide.
-  const content = splash.splashContent;
   const readable = textColor === '#ffffff' ? `<span style="color: ${textColor}">${content}</span>` : content;
   const html = addHtml(context, 'Splash text', readable);
   const layout = app.addLayout([fill(html, { left: '16px', right: '16px', top: '16px', bottom: '8px' })]);

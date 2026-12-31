@@ -10,7 +10,7 @@ interface WabCondition {
   fieldObj?: { name?: string; label?: string; shortType?: string };
   operator?: string;
   valueObj?: { type?: string; value?: unknown; value1?: unknown; value2?: unknown };
-  interactiveObj?: { prompt?: string; hint?: string; cascade?: string } | null;
+  interactiveObj?: { prompt?: string; hint?: string; cascade?: string | boolean } | null;
   caseSensitive?: boolean;
 }
 
@@ -36,7 +36,9 @@ const OPERATORS = new Set(
 
 /** `stringOperatorIsAnyOf` → `STRING_OPERATOR_IS_ANY_OF`. */
 export function convertOperator(operator: string | undefined): string | undefined {
-  const name = (operator ?? '').replace(/([A-Z])/g, '_$1').toUpperCase();
+  const name = String(operator ?? '')
+    .replace(/([A-Z])/g, '_$1')
+    .toUpperCase();
   return OPERATORS.has(name) ? name : undefined;
 }
 
@@ -94,11 +96,27 @@ function convertValue(condition: WabCondition, operator: string): Json {
   };
 }
 
+const isEmpty = (value: unknown): boolean => value === null || value === undefined || value === '';
+
+/** Whether a condition lacks the value it compares with. */
+function lacksValue({ valueObj = {} }: WabCondition, operator: string): boolean {
+  if (operator.endsWith('_BLANK')) return false;
+  if (operator.endsWith('_BETWEEN')) return isEmpty(valueObj.value1) || isEmpty(valueObj.value2);
+  return toChoices(valueObj.value).length === 0;
+}
+
+/** Which other conditions narrow the choices of one the reader fills in. */
+const CASCADES: Record<string, string> = { all: 'ALL', previous: 'PREVIOUS' };
+
 /** Rewrites a filter in the format of the Experience Builder SQL expression builder. */
 export function convertExpression(source: WabExpression): ConvertedExpression {
   const result: ConvertedExpression = { expression: {}, fields: [], unsupported: [], droppedDates: [] };
 
   const convertPart = (part: WabCondition | WabExpression): Json[] => {
+    if (!part || typeof part !== 'object') {
+      result.unsupported.push('a condition that cannot be read');
+      return [];
+    }
     if ('parts' in part && Array.isArray(part.parts)) {
       const parts = part.parts.flatMap(convertPart);
       return parts.length > 0 ? [{ type: 'SET', logicalOperator: logical(part), parts }] : [];
@@ -110,10 +128,14 @@ export function convertExpression(source: WabExpression): ConvertedExpression {
     const hasSavedDate =
       operator?.startsWith('DATE') === true &&
       !operator.endsWith('_BLANK') &&
-      [condition.valueObj?.value, condition.valueObj?.value1].some(Boolean);
+      [condition.valueObj?.value, condition.valueObj?.value1, condition.valueObj?.value2].some(Boolean);
     const source = condition.valueObj?.type;
     if (!field || !operator || source === 'field' || (hasSavedDate && !ask)) {
       result.unsupported.push(`${field ?? 'unknown field'} (${condition.operator ?? 'no operator'})`);
+      return [];
+    }
+    if (!ask && lacksValue(condition, operator)) {
+      result.unsupported.push(`${field} (${condition.operator}, without a value)`);
       return [];
     }
     if (hasSavedDate) result.droppedDates.push(field);
@@ -130,7 +152,7 @@ export function convertExpression(source: WabExpression): ConvertedExpression {
               label: ask.prompt || condition.fieldObj?.label || field,
               display: 'BLOCK',
               hint: ask.hint ?? '',
-              cascade: 'NONE',
+              cascade: CASCADES[String(ask.cascade)] ?? 'NONE',
             }
           : null,
         displayLabel: null,
@@ -139,11 +161,11 @@ export function convertExpression(source: WabExpression): ConvertedExpression {
     ];
   };
 
-  const parts = (source.parts ?? []).flatMap(convertPart);
+  const parts = (Array.isArray(source.parts) ? source.parts : []).flatMap(convertPart);
   result.expression = { logicalOperator: logical(source), parts, sql: '', displaySQL: '' };
   return result;
 }
 
 function logical(expression: WabExpression): 'AND' | 'OR' {
-  return expression.logicalOperator?.toUpperCase() === 'OR' ? 'OR' : 'AND';
+  return String(expression.logicalOperator).toUpperCase() === 'OR' ? 'OR' : 'AND';
 }

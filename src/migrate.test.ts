@@ -430,12 +430,373 @@ describe('migrate', () => {
   it('rejects apps with a web scene', async () => {
     await expect(migrate(input({ map: { itemId: 'a', '3D': true } }), client)).rejects.toThrow('web scene');
   });
+
+  describe('incomplete and unusual apps', () => {
+    const screen = (...widgets: WabWidget[]): Partial<WabConfig> => ({ widgetOnScreen: { widgets } });
+    const widget = (name: string, extra: Partial<WabWidget> = {}): WabWidget => ({
+      name,
+      uri: `widgets/${name}/Widget`,
+      ...extra,
+    });
+    const messages = (report: { issues: Array<{ subject: string; message: string }> }): string =>
+      report.issues.map(({ subject, message }) => `${subject}: ${message}`).join('\n');
+    /** Widgets no layout shows: the reader would never see them. */
+    const lost = (config: ExbConfig): string[] => {
+      const shown = Object.values(config.layouts).flatMap(({ content }) =>
+        Object.values(content).map(({ widgetId }) => widgetId),
+      );
+      return Object.keys(config.widgets).filter((id) => !shown.includes(id));
+    };
+
+    it('converts the rest of an app with values of the wrong type', async () => {
+      const broken = {
+        title: 5,
+        subtitle: {},
+        links: 'none',
+        theme: { name: 7, styles: 'x', customStyles: { mainBackgroundColor: 3 } },
+        widgetOnScreen: {
+          widgets: [
+            null,
+            { uri: 3 },
+            { uri: 'widgets/Splash/Widget', config: { splash: { splashContent: 5 } } },
+            widget('Legend', { label: {} as string, position: { left: '10', top: {} as string } }),
+          ],
+          groups: [null, { widgets: {} }],
+        },
+        widgetPool: { widgets: {}, groups: null },
+      } as unknown as WabConfig;
+      const webMap = { operationalLayers: [null, { id: 'a', url: 5 }], tables: {} };
+      const app = input(broken, { webMap } as unknown as Partial<ResolvedInput>);
+      const { config } = await migrate(app, client);
+      expect(byUri(config, 'legend').label).toBe('Legend');
+      expect(JSON.stringify(config.layouts)).toContain('"left":"10px"');
+      expect(brokenReferences(config)).toEqual([]);
+    });
+
+    it('ignores a splash without settings', async () => {
+      const splash = { ...widget('Splash'), config: null } as unknown as WabWidget;
+      const { config } = await migrate(input(screen(splash)), client);
+      expect(config.dialogs).toEqual({});
+    });
+
+    it('shows every search and attribute table placed on the screen', async () => {
+      const position = { right: 2, top: 2, relativeTo: 'browser' };
+      const widgets = [
+        widget('Search', { position }),
+        widget('Search', { position }),
+        widget('AttributeTable'),
+        widget('AttributeTable'),
+      ];
+      const { config } = await migrate(input(screen(...widgets)), client);
+      expect(lost(config)).toEqual([]);
+    });
+
+    it('leaves out hidden groups of the pool', async () => {
+      const groups = [{ label: 'Hidden', visible: false, widgets: [widget('Legend')] }];
+      const { config } = await migrate(input({ widgetPool: { groups } }), client);
+      expect(Object.values(config.widgets).map(({ label }) => label)).not.toContain('Legend');
+    });
+
+    it('names the groups that Dashboard never showed', async () => {
+      const groups = [{ label: 'Tools', widgets: [widget('Legend')] }];
+      const app = { theme: { name: 'DashboardTheme' }, widgetPool: { groups } };
+      const { report } = await migrate(input(app), client);
+      expect(messages(report)).toContain('Widget pool');
+    });
+
+    it('keeps the widgets of cells that repeat an id and names those without a place', async () => {
+      const content = [
+        { type: 'stack', id: 'one' },
+        { type: 'stack', id: 'map' },
+      ];
+      const groups = [
+        { id: 'one', widgets: [widget('Legend')] },
+        { id: 'one', widgets: [widget('Bookmark')] },
+        { id: 'gone', widgets: [widget('Draw', { label: 'Sketch' })] },
+      ];
+      const app = {
+        theme: { name: 'DashboardTheme' },
+        widgetOnScreen: { groups },
+        layoutDefinition: { layout: { config: { content } } },
+      };
+      const { config, report } = await migrate(input(app), client);
+      expect(lost(config)).toEqual([]);
+      expect(messages(report)).toContain('Sketch');
+    });
+
+    it('keeps the title of Box and Dart without buttons', async () => {
+      for (const name of ['BoxTheme', 'DartTheme']) {
+        const { config } = await migrate(input({ theme: { name } }), client);
+        expect(String(byUri(config, 'text').config.text)).toContain('Parcels');
+        expect(lost(config)).toEqual([]);
+      }
+    });
+
+    it('takes the color of the style when the author chose none', async () => {
+      const theme = {
+        name: 'TabTheme',
+        styles: ['cyan'],
+        customStyles: { mainBackgroundColor: 'no-color' },
+      };
+      const { config } = await migrate(input({ theme }), client);
+      expect(config.header).toMatchObject({ backgroundColor: '#2aaa8a' });
+    });
+
+    it('keeps mail links of the header and names the ones that lead nowhere', async () => {
+      const links = [
+        { label: 'Write', url: 'mailto:gis@example.com' },
+        { label: 'Broken', url: '' },
+      ];
+      const { config, report } = await migrate(input({ links }), client);
+      expect(JSON.stringify(config.widgets)).toContain('mailto:gis@example.com');
+      expect(messages(report)).toContain('Broken');
+    });
+
+    it('places buttons whose position is a percentage', async () => {
+      const buttons = [widget('Legend', { position: { left: '50%', top: 10 } })];
+      const { config } = await migrate(input(screen(...buttons)), client);
+      expect(JSON.stringify(config.layouts)).not.toContain('NaN');
+      expect(JSON.stringify(config.layouts)).toContain('"left":"50%"');
+    });
+
+    it('leaves nothing behind when a widget fails', async () => {
+      const chart = { mode: 'count', categoryField: 'KIND', types: [{ type: 'bar' }] };
+      const charts = [
+        { ...chart, url: ROADS },
+        { ...chart, url: `${ROADS}1` },
+      ];
+      const failing: ArcGisClient = {
+        ...client,
+        // An empty answer instead of the layer.
+        getJson: async <T>(url: string): Promise<T> => (url === `${ROADS}1` ? null : responses[url]) as T,
+      };
+      const { config, report } = await migrate(input(pool('Chart', { charts })), failing);
+      expect(messages(report)).toContain('Conversion failed');
+      expect(Object.keys(config.widgets)).not.toContain('widget_2');
+      expect(Object.keys(config.dataSources)).toEqual(['dataSource_1']);
+    });
+
+    it('names the images and settings of a local app that need attention', async () => {
+      const app = { ...pool('About', { about: { aboutContent: '<img src="images/plan.png">' } }) };
+      const { report } = await migrate(
+        input(app, { source: 'app/config.json', missingFiles: ['configs/a.json'] }),
+        client,
+      );
+      expect(messages(report)).toContain('images/plan.png');
+      expect(messages(report)).toContain('configs/a.json');
+    });
+
+    it('hides sub-layers in the layer list', async () => {
+      const options = { layerOptions: { parcels_2: { display: false } } };
+      const { config } = await migrate(input(pool('LayerList', options)), client);
+      expect(JSON.stringify(byUri(config, 'map-layers').config)).toContain('dataSource_1-parcels-0-1-2');
+    });
+
+    it('does not invent layers when the web map cannot be read', async () => {
+      const widgets = [
+        widget('Swipe', { config: { layerMode: 'single' } }),
+        widget('Legend', { config: { layerState: { roads: { selected: false } } } }),
+      ];
+      const unread = { webMap: undefined, webMapError: 'HTTP 403' };
+      const { config, report } = await migrate(input({ widgetPool: { widgets } }, unread), client);
+      expect(JSON.stringify(config)).not.toContain('undefined');
+      expect(byUri(config, 'legend').config.customizeLayerOptions).toEqual({});
+      expect(messages(report)).toContain('Legend');
+    });
+
+    it('keeps the hidden fields of the attribute table hidden', async () => {
+      const fields = [
+        { name: 'KIND', show: true },
+        { name: 'LENGTH', show: false },
+        { name: 'relationships/0/OWNER', show: true },
+      ];
+      const layerInfos = [{ id: 'roads', name: 'Roads', show: true, layer: { url: ROADS, fields } }];
+      const { config } = await migrate(input(pool('AttributeTable', { layerInfos })), client);
+      const [view] = Object.values(byUri(config, 'table').config.mapViewsConfig as Record<string, Json>);
+      const [layer] = view?.layersConfig as Array<{ tableFields: Json[]; layerHonorMode: string }>;
+      expect(layer?.layerHonorMode).toBe('CUSTOM');
+      expect(layer?.tableFields.map(({ name }) => name)).toEqual(['KIND']);
+    });
+
+    it('drops a table whose layers were all hidden', async () => {
+      const layerInfos = [{ id: 'roads', show: false }];
+      const { config, report } = await migrate(input(pool('AttributeTable', { layerInfos })), client);
+      expect(JSON.stringify(config.widgets)).not.toContain('common/table');
+      expect(messages(report)).toContain('Attribute Table');
+    });
+
+    it('names search sources without an address and keeps a search that works', async () => {
+      const sources = [
+        { type: 'locator', url: '', name: 'Old geocoder' },
+        { type: 'query', layerId: 'roads', url: ROADS, name: 'Roads', searchFields: ['LENGTH'] },
+      ];
+      const { config, report } = await migrate(input(pool('Search', { sources })), client);
+      expect(messages(report)).toContain('Old geocoder');
+      const [item] = byUri(config, 'search').config.datasourceConfig as Array<{ searchFields: Json[] }>;
+      expect(item?.searchFields[0]).toMatchObject({ type: 'NUMBER' });
+      const broken = await migrate(input(pool('Search', { sources: sources.slice(0, 1) })), client);
+      expect(byUri(broken.config, 'search').config.sourceType).toBe('MapCentric');
+    });
+
+    it('says when the fields of an edited layer could not be read', async () => {
+      const fieldInfos = [{ fieldName: 'KIND', visible: true }];
+      const layerInfos = [{ featureLayer: { id: 'trees' }, name: 'Trees', fieldInfos }];
+      const { report } = await migrate(input(pool('Edit', { editor: { layerInfos } })), client);
+      expect(messages(report)).toContain('choose its fields again');
+    });
+
+    it('names charts, analyses and statistics it cannot convert', async () => {
+      const widgets = [
+        widget('Chart', {
+          config: {
+            charts: [
+              { name: 'No kind', url: ROADS, mode: 'count', categoryField: 'KIND' },
+              { name: 'No field', url: ROADS, mode: 'category', types: [{ type: 'bar' }] },
+            ],
+          },
+        }),
+        widget('Screening', {
+          config: {
+            tabs: [
+              { type: 'proximity', layers: 'roads' },
+              { type: 'weather', label: 'Forecast' },
+            ],
+          },
+        }),
+        widget('Summary', {
+          config: {
+            showFeatureCount: true,
+            summaryLayer: { id: 'roads', fields: [{ field: 'LENGTH', type: 'STDDEV', label: 'Spread' }] },
+          },
+        }),
+      ];
+      const { config, report } = await migrate(input({ widgetPool: { widgets } }), client);
+      for (const name of ['No kind', 'No field', 'Forecast', 'Spread'])
+        expect(messages(report)).toContain(name);
+      expect(JSON.stringify(config.widgets)).not.toContain('common/chart');
+    });
+
+    it('gives each number of the app an id of its own', async () => {
+      const config = { showFeatureCount: true, summaryLayer: { id: 'roads' } };
+      const widgets = [widget('Summary', { config }), widget('Summary', { config })];
+      const result = await migrate(input({ widgetPool: { widgets } }), client);
+      const ids = [...JSON.stringify(result.config).matchAll(/data-uniqueid=\\"([^\\]+)/g)].map(
+        ([, id]) => id,
+      );
+      expect(ids).toHaveLength(2);
+      expect(new Set(ids).size).toBe(2);
+    });
+
+    it('shows UTM coordinates when the app asked for them by hemisphere', async () => {
+      const initialCoords = [{ notation: 'UTM (H)' }];
+      const { config } = await migrate(input(pool('CoordinateConversion', { initialCoords })), client);
+      const settings = byUri(config, 'coordinate-conversion').config.outputSettings as Json[];
+      expect(settings.find(({ name }) => name === 'utm')).toMatchObject({ enabled: true });
+    });
+
+    describe('infographics', () => {
+      const number = {
+        type: 'number',
+        id: 'n',
+        visible: true,
+        config: { statistics: [{ type: 'value', config: { type: 'stat', value: { type: 'count' } } }] },
+      };
+      const layout = (...ids: string[]): Json => ({
+        definition: ids.map((id) => ({ type: 'stack', content: [{ type: 'component', id }] })),
+      });
+      const filter = {
+        logicalOperator: 'AND',
+        expr: "KIND = 'Main'",
+        parts: [
+          {
+            fieldObj: { name: 'KIND' },
+            operator: 'stringOperatorIs',
+            valueObj: { type: 'value', value: 'Main' },
+          },
+        ],
+      };
+
+      it('keeps the filter of a data source of the app', async () => {
+        const config = {
+          dataSource: { dataSourceType: 'DATA_SOURCE_FROM_FRAMEWORK', frameWorkDsId: 'ds1' },
+          dijits: [number],
+          layout: layout('n'),
+        };
+        const app = {
+          ...pool('Infographic', config),
+          dataSource: { dataSources: { ds1: { type: 'Features', url: ROADS, filter } } },
+        };
+        const { config: result } = await migrate(input(app), client);
+        expect(byUri(result, 'text').useDataSources?.[0]).toMatchObject({ dataViewId: 'dataView_1' });
+      });
+
+      it('keeps the links of its texts and images', async () => {
+        const background = { link: 'https://example.com/data' };
+        const dijits = [
+          { type: 'text', id: 't', config: { text: 'Open', background } },
+          { type: 'image', id: 'i', config: { image: 'https://example.com/a.png', background } },
+        ];
+        const { config } = await migrate(
+          input(pool('Infographic', { dijits, layout: layout('t', 'i') })),
+          client,
+        );
+        expect(String(byUri(config, 'text').config.text)).toContain('href="https://example.com/data"');
+        expect(byUri(config, 'image').config.functionConfig).toMatchObject({
+          linkParam: { linkType: 'WEB_ADDRESS', value: 'https://example.com/data' },
+        });
+      });
+
+      it('names the pieces that have no place in the layout', async () => {
+        const dijits = ['t', 'u'].map((id) => ({ type: 'text', id, config: { text: 'Hi' } }));
+        const { config, report } = await migrate(
+          input(pool('Infographic', { dijits, layout: layout('t') })),
+          client,
+        );
+        expect(messages(report)).toContain('no place in the layout');
+        expect(lost(config)).toEqual([]);
+      });
+    });
+  });
 });
 
 describe('convertExpression', () => {
   it('translates operators', () => {
     expect(convertOperator('numberOperatorIsAtLeast')).toBe('NUMBER_OPERATOR_IS_AT_LEAST');
     expect(convertOperator('dateOperatorInTheLast')).toBeUndefined();
+  });
+
+  it('keeps which filters narrow the choices of the next ones', () => {
+    const part = (cascade: unknown) => ({
+      fieldObj: { name: 'A' },
+      operator: 'stringOperatorIs',
+      valueObj: { type: 'unique', value: null },
+      interactiveObj: { prompt: 'A', cascade },
+    });
+    const { expression } = convertExpression({
+      parts: [part('all'), part('previous'), part(false)],
+    } as unknown as Parameters<typeof convertExpression>[0]);
+    const parts = expression.parts as Array<{ askForValueOptions: Json }>;
+    expect(parts.map(({ askForValueOptions }) => askForValueOptions.cascade)).toEqual([
+      'ALL',
+      'PREVIOUS',
+      'NONE',
+    ]);
+  });
+
+  it('refuses fixed conditions without a value, which would filter nothing', () => {
+    const condition = (operator: string, valueObj: Json) => ({
+      parts: [{ fieldObj: { name: 'A' }, operator, valueObj }],
+    });
+    expect(convertExpression(condition('stringOperatorIs', { value: '' })).unsupported).toHaveLength(1);
+    expect(convertExpression(condition('numberOperatorIsBetween', { value1: 3 })).unsupported).toHaveLength(
+      1,
+    );
+    expect(
+      convertExpression(condition('dateOperatorIsBetween', { value2: '2020' })).unsupported,
+    ).toHaveLength(1);
+    const unreadable = { parts: [null] } as unknown as Parameters<typeof convertExpression>[0];
+    expect(convertExpression(unreadable).unsupported).toHaveLength(1);
+    expect(convertExpression(condition('numberOperatorIs', { value: 0 })).unsupported).toHaveLength(0);
   });
 
   it('keeps fixed values and refuses conditions it cannot express', () => {
@@ -468,9 +829,20 @@ describe('helpers', () => {
     });
   });
 
+  it('understands a link without its protocol', () => {
+    const id = 'a'.repeat(32);
+    expect(describeInput(`www.arcgis.com/apps/webappviewer/index.html?id=${id}`)).toEqual({
+      kind: 'item',
+      itemId: id,
+      portalUrl: 'https://www.arcgis.com',
+    });
+    expect(describeInput('apps/2/config.json').kind).toBe('local');
+  });
+
   it('cleans titles and picks a readable text color', () => {
     expect(plainText('<b>Parks</b> &amp; trails')).toBe('Parks & trails');
     expect(readableOn('#ffffff')).toBe('#000000');
     expect(readableOn('#1f3a5f')).toBe('#ffffff');
+    expect(readableOn('#fff')).toBe('#000000');
   });
 });

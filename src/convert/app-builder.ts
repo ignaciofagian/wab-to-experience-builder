@@ -1,4 +1,5 @@
 import type { ArcGisClient } from '../arcgis/client.ts';
+import { list } from '../json.ts';
 import type { MigrationReport } from '../report.ts';
 import type {
   DataSourceRef,
@@ -76,7 +77,8 @@ export class AppBuilder {
     this.client = client;
     this.report = report;
     this.trustsIds = webMap === undefined;
-    this.indexLayers([...(webMap?.operationalLayers ?? []), ...(webMap?.tables ?? [])], MAP_DATA_SOURCE_ID);
+    this.indexLayers(webMap?.operationalLayers, MAP_DATA_SOURCE_ID);
+    this.indexLayers(webMap?.tables, MAP_DATA_SOURCE_ID);
   }
 
   /** Data source paths of the layers of the web map. */
@@ -84,15 +86,40 @@ export class AppBuilder {
     return [...this.mapLayers.values()].map(({ path }) => path);
   }
 
-  private indexLayers(layers: readonly WebMapLayer[], parent: string): void {
-    for (const layer of layers) {
+  private indexLayers(layers: readonly WebMapLayer[] | undefined, parent: string): void {
+    for (const entry of list(layers)) {
+      const layer = entry as WebMapLayer;
       if (typeof layer.id !== 'string') continue;
+      if (typeof layer.url !== 'string') delete layer.url;
       const path = `${parent}-${layer.id}`;
       this.mapLayers.set(layer.id, { path, layer });
       this.chains.set(path, [...(this.chains.get(parent) ?? []), layer.id]);
       // Only group layers nest other layers; map services list numbered sub-layers.
-      this.indexLayers(layer.layers ?? [], path);
+      this.indexLayers(layer.layers, path);
     }
+  }
+
+  /** Notes the current content; the function returned takes away what was added since. */
+  checkpoint(): () => void {
+    const parts = [this.widgets, this.layouts, this.utilities, this.views, this.sections] as Json[];
+    const known = parts.map((part) => new Set(Object.keys(part)));
+    const sources = structuredClone(this.dataSources);
+    const rules = structuredClone([...this.extentRules]);
+    return () => {
+      parts.forEach((part, index) => {
+        for (const id of Object.keys(part)) if (!known[index]?.has(id)) delete part[id];
+      });
+      for (const id of Object.keys(this.dataSources)) delete this.dataSources[id];
+      Object.assign(this.dataSources, sources);
+      this.extentRules.clear();
+      for (const [id, rule] of rules) this.extentRules.set(id, rule);
+    };
+  }
+
+  /** Takes away a widget and the data it produced. */
+  removeWidget(id: string): void {
+    for (const output of this.widgets[id]?.outputDataSources ?? []) delete this.dataSources[output];
+    delete this.widgets[id];
   }
 
   nextId(prefix: string): string {
@@ -159,11 +186,6 @@ export class AppBuilder {
     } catch {
       return { layouts: [], formats: [] };
     }
-  }
-
-  /** Data source path of a top-level or grouped web map layer. */
-  mapLayerPath(layerId: string): string | undefined {
-    return this.mapLayers.get(layerId)?.path ?? this.trustedPath(layerId);
   }
 
   /**

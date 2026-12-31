@@ -1,4 +1,5 @@
 import { ArcGisRequestError, type ArcGisClient } from './arcgis/client.ts';
+import { cleanApp } from './clean.ts';
 import type { Json, WabConfig, WabWidget, WebMap } from './types.ts';
 
 export const DEFAULT_PORTAL_URL = 'https://www.arcgis.com';
@@ -17,16 +18,26 @@ export interface ResolvedInput {
   /** Absent when the web map could not be read; the app still points to it. */
   webMap?: WebMap;
   webMapError?: string;
+  /** Settings of widgets that could not be read. */
+  missingFiles?: string[];
   /** Item id of a hosted app, which its own images refer to. */
   appItemId?: string;
 }
 
-const trimSlash = (url: string): string => url.replace(/\/+$/, '');
+/** Address of a portal: complete, and secure for ArcGIS Online, which browsers cannot read otherwise. */
+function portalAddress(value: string): string {
+  const url = value.trim().replace(/\/+$/, '');
+  if (!/^https?:/i.test(url)) return `https://${url.replace(/^\/+/, '')}`;
+  return url.replace(/^http:(?=\/\/([\w-]+\.)*arcgis\.com(\/|$))/i, 'https:');
+}
 
 /** Understands app links, item pages, item ids, Developer Edition URLs, and local paths. */
 export function describeInput(input: string, portalUrl = DEFAULT_PORTAL_URL): InputDescriptor {
-  const value = input.trim();
-  if (ITEM_ID.test(value)) return { kind: 'item', itemId: value, portalUrl: trimSlash(portalUrl) };
+  const typed = input.trim();
+  // Links are often copied without their protocol.
+  const isBare = /^[\w-]+(\.[\w-]+)+(:\d+)?\/.*[?&](app)?id=[0-9a-f]{32}/i.test(typed);
+  const value = isBare ? `https://${typed}` : typed;
+  if (ITEM_ID.test(value)) return { kind: 'item', itemId: value, portalUrl: portalAddress(portalUrl) };
   if (!/^https?:\/\//i.test(value)) return { kind: 'local', path: value };
 
   const url = new URL(value);
@@ -35,7 +46,7 @@ export function describeInput(input: string, portalUrl = DEFAULT_PORTAL_URL): In
     // Enterprise portals live under a path: https://host/portal/apps/webappviewer/index.html?id=...
     const marker = url.pathname.search(/\/(apps|home)\//);
     const root = marker >= 0 ? url.pathname.slice(0, marker) : '';
-    return { kind: 'item', itemId: id, portalUrl: `${url.origin}${root}` };
+    return { kind: 'item', itemId: id, portalUrl: portalAddress(`${url.origin}${root}`) };
   }
   if (/\.json$/i.test(url.pathname)) return { kind: 'url', url: url.href };
   const folder = url.pathname.replace(/\/(index\.html?)?$/i, '');
@@ -52,12 +63,15 @@ export function isWabConfig(value: unknown): value is WabConfig {
 }
 
 function portalOf(app: WabConfig, fallback: string): string {
-  const portal = app.map?.portalUrl || app.portalUrl || fallback;
-  return trimSlash(portal.startsWith('//') ? `https:${portal}` : portal);
+  return portalAddress(app.map?.portalUrl || app.portalUrl || fallback);
 }
 
-/** Developer Edition apps keep widget settings in separate files. */
-async function loadWidgetConfigs(app: WabConfig, read: (path: string) => Promise<unknown>): Promise<void> {
+/** Developer Edition apps keep widget settings in separate files. Returns the ones that could not be read. */
+async function loadWidgetConfigs(
+  app: WabConfig,
+  read: (path: string) => Promise<unknown>,
+): Promise<string[]> {
+  const missing: string[] = [];
   const sets = [app.widgetOnScreen, app.widgetPool];
   const widgets: WabWidget[] = sets.flatMap((set) => [
     ...(set?.widgets ?? []),
@@ -66,13 +80,16 @@ async function loadWidgetConfigs(app: WabConfig, read: (path: string) => Promise
   await Promise.all(
     widgets.map(async (widget) => {
       if (typeof widget.config !== 'string') return;
+      const file = widget.config;
       try {
-        widget.config = (await read(widget.config)) as Json;
+        widget.config = (await read(file)) as Json;
       } catch {
         widget.config = {};
+        missing.push(file);
       }
     }),
   );
+  return missing;
 }
 
 /** Reads the data of an item. */
@@ -89,13 +106,15 @@ async function itemData<T>(client: ArcGisClient, portalUrl: string, itemId: stri
 }
 
 async function withWebMap(
-  base: { source: string; app: WabConfig; portalUrl: string; appItemId?: string },
+  base: Omit<ResolvedInput, 'webMap' | 'webMapError'>,
   client: ArcGisClient,
 ): Promise<ResolvedInput> {
   const itemId = base.app.map?.itemId;
   if (!itemId) throw new Error('The app does not reference a web map.');
   try {
-    return { ...base, webMap: await itemData<WebMap>(client, base.portalUrl, itemId) };
+    const webMap = await itemData<WebMap>(client, base.portalUrl, itemId);
+    if (!webMap || typeof webMap !== 'object') throw new Error('it is empty');
+    return { ...base, webMap };
   } catch (error) {
     return { ...base, webMapError: (error as Error).message };
   }
@@ -109,13 +128,14 @@ export interface InputOptions {
 
 /** Checks an app that was already read and gets the rest of its files with `read`. */
 export async function resolveLoaded(
-  app: unknown,
+  value: unknown,
   options: InputOptions & { source: string; read: (path: string) => Promise<unknown> },
 ): Promise<ResolvedInput> {
   const { source, read, client, portalUrl = DEFAULT_PORTAL_URL } = options;
-  if (!isWabConfig(app)) throw new Error(`${source} is not a Web AppBuilder configuration.`);
-  await loadWidgetConfigs(app, read);
-  return withWebMap({ source, app, portalUrl: portalOf(app, portalUrl) }, client);
+  if (!isWabConfig(value)) throw new Error(`${source} is not a Web AppBuilder configuration.`);
+  const app = cleanApp(value);
+  const missingFiles = await loadWidgetConfigs(app, read);
+  return withWebMap({ source, app, portalUrl: portalOf(app, portalUrl), missingFiles }, client);
 }
 
 /** Reads the app and its web map from a portal or a server. It also works in a browser. */
@@ -124,14 +144,15 @@ export async function resolveRemote(input: string, options: InputOptions): Promi
   const target = describeInput(input, options.portalUrl);
 
   if (target.kind === 'item') {
-    const app = await itemData<unknown>(client, target.portalUrl, target.itemId);
-    if (!isWabConfig(app)) throw new Error(`Item ${target.itemId} is not a Web AppBuilder app.`);
-    await loadWidgetConfigs(app, (path) =>
+    const value = await itemData<unknown>(client, target.portalUrl, target.itemId);
+    if (!isWabConfig(value)) throw new Error(`Item ${target.itemId} is not a Web AppBuilder app.`);
+    const app = cleanApp(value);
+    const missingFiles = await loadWidgetConfigs(app, (path) =>
       client.getJson(new URL(path, `${target.portalUrl}/apps/webappviewer/`).href),
     );
     const portalUrl = portalOf(app, target.portalUrl);
     const source = `${target.portalUrl}/home/item.html?id=${target.itemId}`;
-    return withWebMap({ source, app, portalUrl, appItemId: target.itemId }, client);
+    return withWebMap({ source, app, portalUrl, appItemId: target.itemId, missingFiles }, client);
   }
 
   if (target.kind === 'url')

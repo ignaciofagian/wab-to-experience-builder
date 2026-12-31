@@ -44,4 +44,31 @@ describe('convertHtml', () => {
   it('keeps the text of unknown tags and of table rows', () => {
     expect(convert('<o:p>x</o:p><table><tr><td>a</td><td>b</td></tr></table>')).toBe('<p>x</p><p>a b</p>');
   });
+
+  it('reads attributes that contain a closing bracket', () => {
+    expect(convertHtml('<p><img alt="a > b" src="https://x.org/i.png">Hi</p>', (url) => url)).toBe(
+      '<p><img src="https://x.org/i.png" alt="a > b">Hi</p>',
+    );
+    expect(convertHtml('<p class="open>Hi</p>', (url) => url)).toBe('<p>Hi</p>');
+  });
+
+  it('keeps the size of images given as a percentage', () => {
+    expect(convertHtml('<img src="https://x.org/i.png" width="100%">', (url) => url)).toContain(
+      'width="100%"',
+    );
+    expect(convertHtml('<img src="https://x.org/i.png" style="width:40.5px">', (url) => url)).toContain(
+      'width="40"',
+    );
+  });
+
+  it('keeps links without protocol and names what it leaves out', () => {
+    const lost: string[] = [];
+    const html = convertHtml(
+      '<a href=" //x.org/a">A</a><a href="page.html">B</a><a href="#top">C</a><iframe src="https://x.org/video"></iframe>',
+      (url) => url,
+      (what) => lost.push(what),
+    );
+    expect(html).toContain('href="https://x.org/a"');
+    expect(lost).toEqual(['iframe https://x.org/video', 'link page.html']);
+  });
 });

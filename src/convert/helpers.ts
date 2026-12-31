@@ -1,6 +1,7 @@
 import type { Json } from '../types.ts';
 import { MAP_DATA_SOURCE_ID, MAP_WIDGET_ID, type AppBuilder } from './app-builder.ts';
-import { convertHtml } from './html.ts';
+export { list, obj, text, texts } from '../json.ts';
+import { convertHtml, linkAddress } from './html.ts';
 
 export interface WidgetContext {
   app: AppBuilder;
@@ -25,23 +26,21 @@ export const MAP_VIEW_ID = `${MAP_WIDGET_ID}-${MAP_DATA_SOURCE_ID}`;
 
 export const layerViewId = (path: string): string => `${MAP_WIDGET_ID}-${path}`;
 
-export const obj = (value: unknown): Json =>
-  value && typeof value === 'object' && !Array.isArray(value) ? (value as Json) : {};
-export const list = (value: unknown): Json[] => (Array.isArray(value) ? value.map(obj) : []);
-export const text = (value: unknown): string | undefined =>
-  typeof value === 'string' && value.trim() ? value : undefined;
-export const texts = (value: unknown): string[] =>
-  Array.isArray(value) ? value.filter((entry): entry is string => typeof entry === 'string') : [];
-
 export const escapeHtml = (value: string): string =>
   value.replace(
     /[&<>"]/g,
     (char) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[char] ?? char,
   );
 
+const shorten = (value: string): string => (value.length > 120 ? `${value.slice(0, 120)}…` : value);
+
 /** Adds a text widget with the HTML of the original app. */
 export function addHtml(context: WidgetContext, label: string, html: string, style?: Json): string {
-  return addText(context.app, label, convertHtml(html, context.assetUrl), style);
+  const lost: string[] = [];
+  const content = convertHtml(html, context.assetUrl, (what) => lost.push(shorten(what)));
+  if (lost.length > 0)
+    context.app.report.warn('widget', label, `Left out of its text: ${[...new Set(lost)].join(', ')}.`);
+  return addText(context.app, label, content, style);
 }
 
 /** Adds a text widget with HTML written here, which may have numbers read from a layer. */
@@ -54,7 +53,14 @@ export function addText(app: AppBuilder, label: string, html: string, style?: Js
   });
 }
 
-export function addImage(context: WidgetContext, label: string, source: string, alt: string): string {
+export function addImage(
+  context: WidgetContext,
+  label: string,
+  source: string,
+  alt: string,
+  link?: string,
+): string {
+  const address = linkAddress(link);
   const url = context.assetUrl(source);
   return context.app.addWidget({
     uri: 'widgets/common/image/',
@@ -63,7 +69,7 @@ export function addImage(context: WidgetContext, label: string, source: string, 
       functionConfig: {
         altText: alt,
         toolTip: '',
-        linkParam: {},
+        linkParam: address ? { linkType: 'WEB_ADDRESS', openType: '_blank', value: address } : {},
         scale: 'Fit',
         imageFillMode: 'FIT',
         imageParam: { url, originalUrl: url, imgSourceType: 'BY_URL' },

@@ -5,7 +5,7 @@ import type { ResolvedInput } from './input.ts';
 import { describeInput } from './input.ts';
 import { MigrationLog } from './log.ts';
 import { migrate, plainText, readableOn } from './migrate.ts';
-import type { ExbConfig, ExbWidget, Json, WabConfig, WabPosition, WabWidget } from './types.ts';
+import type { ExbConfig, ExbWidget, Json, SizeLayouts, WabConfig, WabPosition, WabWidget } from './types.ts';
 
 const PARCELS = 'https://example.com/arcgis/rest/services/Parcels/MapServer';
 const ROADS = 'https://example.com/arcgis/rest/services/Roads/FeatureServer/0';
@@ -74,11 +74,11 @@ function brokenReferences(config: ExbConfig): string[] {
       } else if (!config.widgets[item.widgetId ?? '']) missing.push(item.widgetId ?? 'widget');
   for (const { views = [] } of Object.values(config.sections) as Array<{ views?: string[] }>)
     for (const view of views) if (!config.views[view]) missing.push(view);
-  for (const { layout } of Object.values(config.views) as Array<{ layout: { LARGE: string } }>)
-    if (!config.layouts[layout.LARGE]) missing.push(layout.LARGE);
+  for (const { layout } of Object.values(config.views) as Array<{ layout: SizeLayouts }>)
+    for (const id of Object.values(layout)) if (!config.layouts[id]) missing.push(id);
   for (const widget of Object.values(config.widgets)) {
     for (const sizes of Object.values(widget.layouts ?? {}))
-      if (!config.layouts[sizes.LARGE]) missing.push(sizes.LARGE);
+      for (const id of Object.values(sizes)) if (!config.layouts[id]) missing.push(id);
     for (const id of widget.useMapWidgetIds ?? []) if (!config.widgets[id]) missing.push(id);
     for (const id of widget.outputDataSources ?? []) if (!config.dataSources[id]) missing.push(id);
     for (const { utilityId } of widget.useUtilities ?? [])

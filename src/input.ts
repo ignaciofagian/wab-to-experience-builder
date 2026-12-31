@@ -92,9 +92,9 @@ async function loadWidgetConfigs(
   return missing;
 }
 
-/** Reads the data of an item. */
-async function itemData<T>(client: ArcGisClient, portalUrl: string, itemId: string): Promise<T> {
-  const path = `/sharing/rest/content/items/${itemId}/data`;
+/** Reads a document of a portal, given its address below `/sharing/rest`. */
+export async function portalJson<T>(client: ArcGisClient, portalUrl: string, resource: string): Promise<T> {
+  const path = `/sharing/rest${resource}`;
   try {
     return await client.getJson<T>(`${portalUrl}${path}`);
   } catch (error) {
@@ -104,6 +104,10 @@ async function itemData<T>(client: ArcGisClient, portalUrl: string, itemId: stri
     return client.getJson<T>(`${DEFAULT_PORTAL_URL}${path}`);
   }
 }
+
+/** Reads the data of an item. */
+const itemData = <T>(client: ArcGisClient, portalUrl: string, itemId: string): Promise<T> =>
+  portalJson<T>(client, portalUrl, `/content/items/${itemId}/data`);
 
 async function withWebMap(
   base: Omit<ResolvedInput, 'webMap' | 'webMapError'>,

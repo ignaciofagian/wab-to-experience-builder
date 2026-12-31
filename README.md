@@ -59,28 +59,30 @@ These steps have not been tested yet; converted apps have only been opened in th
 
 ## What is converted
 
-| Web AppBuilder                                                                           | Experience Builder                                 |
-| ---------------------------------------------------------------------------------------- | -------------------------------------------------- |
-| Web map and initial extent                                                               | Map widget                                         |
-| Title, subtitle, logo, links and color                                                   | Header and theme color                             |
-| Zoom, Home, My Location, Scalebar, Overview Map, Full Screen, Extent Navigate            | Tools of the Map widget                            |
-| Widgets of the header or the panel                                                       | Widget Controller                                  |
-| Splash                                                                                   | Splash window                                      |
-| About                                                                                    | Text                                               |
-| Search, with its own locators and layers                                                 | Search                                             |
-| Filter and Query, with their conditions and the values asked to the reader               | Filter and Query                                   |
-| Layer List, with its hidden layers                                                       | Map Layers                                         |
-| Print, with the templates of its service                                                 | Print                                              |
-| Infographic, with its texts, images, numbers, gauges and charts                          | A panel with the same cells: Text, Image and Chart |
-| Chart, with its filters and colors                                                       | Chart, in tabs when there are several              |
-| Near Me, Screening, Situation Awareness                                                  | Near Me                                            |
-| Edit, Smart Editor, Batch Attribute Editor                                               | Edit                                               |
-| Group Filter                                                                             | Filter                                             |
-| Summary                                                                                  | Text with the statistics of the layer              |
-| Info Summary                                                                             | Table with the features in view                    |
-| Time Slider, Coordinate Conversion                                                       | Timeline, Coordinate Conversion                    |
-| Bookmark, Swipe, Measurement, Share                                                      | The widget of the same name, with its settings     |
-| Add Data, Attribute Table, Basemap Gallery, Coordinate, Directions, Draw, Legend, Select | The equivalent widget, with default settings       |
+| Web AppBuilder                                                                | Experience Builder                                 |
+| ----------------------------------------------------------------------------- | -------------------------------------------------- |
+| Web map and initial extent                                                    | Map widget                                         |
+| Title, subtitle, logo, links and color                                        | Header and theme color                             |
+| Zoom, Home, My Location, Scalebar, Overview Map, Full Screen, Extent Navigate | Tools of the Map widget                            |
+| Widgets of the header or the panel                                            | Widget Controller                                  |
+| Splash                                                                        | Splash window                                      |
+| About                                                                         | Text                                               |
+| Search, with its own locators and layers                                      | Search                                             |
+| Filter and Query, with their conditions and the values asked to the reader    | Filter and Query                                   |
+| Layer List, with its hidden layers                                            | Map Layers                                         |
+| Print, with the templates of its service                                      | Print                                              |
+| Infographic, with its texts, images, numbers, gauges and charts               | A panel with the same cells: Text, Image and Chart |
+| Chart, with its filters and colors                                            | Chart, in tabs when there are several              |
+| Near Me, Screening, Situation Awareness                                       | Near Me                                            |
+| Edit, Smart Editor, Batch Attribute Editor                                    | Edit                                               |
+| Group Filter                                                                  | Filter                                             |
+| Summary                                                                       | Text with the statistics of the layer              |
+| Info Summary                                                                  | Table with the features in view                    |
+| Time Slider, Coordinate Conversion                                            | Timeline, Coordinate Conversion                    |
+| Bookmark, Swipe, Measurement, Share                                           | The widget of the same name, with its settings     |
+| Basemap Gallery, with its own basemaps                                        | Basemap Gallery                                    |
+| Directions, with its services, units and barriers                             | Directions                                         |
+| Add Data, Attribute Table, Coordinate, Draw, Legend, Select                   | The equivalent widget, with default settings       |
 
 ### Themes
 

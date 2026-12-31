@@ -72,6 +72,8 @@ export async function convertSearch(config: Json, label: string, app: AppBuilder
     maxSuggestions: 6,
     recentSearchesMaxNumber: 6,
     resultMaxNumber: 6,
+    // Otherwise the text searched stays as a filter of the layers, for every widget.
+    enableFiltering: false,
   };
   const onlyWorld = sources.every(
     (source) => source.type !== 'query' && WORLD_GEOCODER.test(source.url ?? ''),
@@ -80,7 +82,7 @@ export async function convertSearch(config: Json, label: string, app: AppBuilder
     app.addWidget({
       uri: 'widgets/common/search/',
       label,
-      config: { ...base, enableFiltering: false, sourceType: 'MapCentric' },
+      config: { ...base, sourceType: 'MapCentric' },
       useMapWidgetIds: [MAP_WIDGET_ID],
     });
   if (onlyWorld) return addDefault();
@@ -123,6 +125,8 @@ export async function convertSearch(config: Json, label: string, app: AppBuilder
         originDataSources: [],
         isOutputFromWidget: true,
         isDataInDataSourceInstance: false,
+        // Widgets that take the place found, as Near Me, need to know what it is.
+        geometryType: 'esriGeometryPoint',
         schema: {
           label: name,
           idField: 'objectid',
@@ -146,7 +150,6 @@ export async function convertSearch(config: Json, label: string, app: AppBuilder
       label,
       config: {
         ...base,
-        enableFiltering: items.length > 1,
         sourceType: 'CustomSearchSources',
         datasourceConfig: items,
       },

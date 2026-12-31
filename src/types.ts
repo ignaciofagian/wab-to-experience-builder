@@ -69,12 +69,15 @@ export interface WebMapLayer {
   id?: string;
   title?: string;
   url?: string;
+  /** What the author of the map allows, when it is less than the service does. */
+  capabilities?: unknown;
   layers?: WebMapLayer[];
 }
 
 export interface WebMap {
   operationalLayers?: WebMapLayer[];
   tables?: WebMapLayer[];
+  applicationProperties?: Json;
 }
 
 export interface DataSourceRef {

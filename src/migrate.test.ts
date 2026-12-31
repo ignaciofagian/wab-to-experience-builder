@@ -222,12 +222,12 @@ describe('migrate', () => {
   });
 
   it('reports what it does not convert, with what to use instead', async () => {
-    const { report } = await migrate(input(pool('IncidentAnalysis', {}, { label: 'Buffer' })), client);
+    const { report } = await migrate(input(pool('RelatedTableCharts', {}, { label: 'Buffer' })), client);
     expect(report.issues).toContainEqual({
       level: 'unsupported',
       scope: 'widget',
       subject: 'Buffer',
-      message: 'The IncidentAnalysis widget is not converted. Add it by hand: Near Me widget.',
+      message: 'The RelatedTableCharts widget is not converted. Add it by hand: Chart widget.',
     });
   });
 
@@ -674,7 +674,7 @@ describe('migrate', () => {
             ],
           },
         }),
-        widget('Screening', {
+        widget('SituationAwareness', {
           config: {
             tabs: [
               { type: 'proximity', layers: 'roads' },

@@ -73,8 +73,8 @@ These steps have not been tested yet; converted apps have only been opened in th
 | Print, with the templates of its service                                                 | Print                                              |
 | Infographic, with its texts, images, numbers, gauges and charts                          | A panel with the same cells: Text, Image and Chart |
 | Chart, with its filters and colors                                                       | Chart, in tabs when there are several              |
-| Near Me, Screening, Situation Awareness                                                  | Near Me                                            |
-| Edit, Smart Editor, Batch Attribute Editor                                               | Edit                                               |
+| Near Me, Screening, Situation Awareness, Incident Analysis, Public Notification          | Near Me, with its search and directions            |
+| Edit, Smart Editor, Batch Attribute Editor                                               | Edit, with its fields and tools                    |
 | Group Filter                                                                             | Filter                                             |
 | Summary                                                                                  | Text with the statistics of the layer              |
 | Info Summary                                                                             | Table with the features in view                    |
@@ -101,7 +101,7 @@ The new app keeps the layout and the colors of its theme:
 | Box                   | Colored box with the title and the buttons, in its corner                    |
 | Billboard, Pocket     | Buttons and search over the map                                              |
 
-Not converted yet: Distance and Direction, Grid Overlay, Public Notification, Related Table Charts, other less common widgets and custom ones. The report names each one and the widget that can replace it.
+Not converted yet: Distance and Direction, District Lookup, Geo Lookup, Grid Overlay, Related Table Charts, other less common widgets and custom ones. The report names each one and the widget that can replace it.
 
 Also different:
 

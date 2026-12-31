@@ -69,6 +69,8 @@ export interface ControllerOptions {
   /** Size of the panels that open next to their button. */
   sizes?: Record<string, { width: number; height: number }>;
   several?: boolean;
+  /** Screen size that shows this controller. */
+  size?: 'LARGE' | 'SMALL';
 }
 
 /** Length the controller gives to a button, with the padding it adds around it. */
@@ -121,10 +123,22 @@ export function addController(
         },
       },
     },
-    layouts: { controller: { LARGE: layout } },
+    layouts: { controller: { [options.size ?? 'LARGE']: layout } },
   });
   if (options.panel) controllerPanels[id] = options.panel;
   return id;
+}
+
+/**
+ * The viewer finds a view by its label, with hyphens for spaces and commas, so
+ * two alike would open the same one. Spaces at the end tell them apart unseen.
+ */
+function uniqueViewLabel(app: AppBuilder, label: string): string {
+  const address = (value: unknown): string => String(value).replace(/[\s,]/g, '-');
+  const taken = new Set(Object.values(app.views).map((view) => address(view.label)));
+  let unique = label;
+  while (taken.has(address(unique))) unique += ' ';
+  return unique;
 }
 
 /** An area that shows one widget at a time, and the tabs that choose it. */
@@ -133,11 +147,13 @@ export function addTabs(
   widgets: ReadonlyArray<{ id: string; label: string }>,
   color: string,
   textColor: string,
+  size: 'LARGE' | 'SMALL' = 'LARGE',
 ): { tabs: string; section: string } {
   const section = app.nextId('section');
-  const views = widgets.map(({ id, label }) => {
+  const views = widgets.map(({ id, label: name }) => {
     const view = app.nextId('view');
-    app.views[view] = { id: view, label, layout: { LARGE: app.addLayout([fill(id)], label) } };
+    const label = uniqueViewLabel(app, name);
+    app.views[view] = { id: view, label, layout: { [size]: app.addLayout([fill(id)], label) } };
     return view;
   });
   app.sections[section] = { id: section, label: 'Tabs', views };

@@ -206,14 +206,17 @@ describe('query', () => {
 });
 
 describe('relative dates', () => {
-  const convertDate = (operator: string, valueObj: Json, interactiveObj?: Json) => {
+  const convertDate = (operator: string, valueObj: Json, interactiveObj?: Json, expr?: string) => {
     const part = {
       fieldObj: { name: 'DAY' },
       operator,
       valueObj,
       ...(interactiveObj ? { interactiveObj } : {}),
     };
-    const { expression, unsupported, droppedDates } = convertExpression({ parts: [part] } as WabExpression);
+    const { expression, unsupported, droppedDates } = convertExpression({
+      parts: [part],
+      expr,
+    } as WabExpression);
     return { part: (expression.parts as Json[])[0], unsupported, droppedDates };
   };
 
@@ -251,6 +254,52 @@ describe('relative dates', () => {
       operator: 'DATE_OPERATOR_IS_IN',
       valueOptions: { inputEditor: 'DATE_RANGE_SELECTOR', value: [{ value: 'THIS_MONTH' }] },
     });
+  });
+
+  it('keeps fixed dates at the moments the author saved', () => {
+    const utc = (iso: string): number => Date.parse(`${iso}Z`);
+    // Saved eight hours behind UTC; the end reaches the start of the next day.
+    const year = { value1: '2026-01-01 00:00:00', value2: '2026-12-31 00:00:00' };
+    const sql = "DAY BETWEEN timestamp '2026-01-01 08:00:00' AND timestamp '2027-01-01 08:00:00'";
+    expect(convertDate('dateOperatorIsBetween', year, undefined, sql)).toMatchObject({
+      part: {
+        operator: 'DATE_OPERATOR_IS_BETWEEN',
+        valueOptions: {
+          inputEditor: 'DOUBLE_DATE_PICKER',
+          value: [
+            { value: utc('2026-01-01T08:00:00'), label: '1/1/2026', isUTC: true },
+            { value: utc('2026-12-31T08:00:00'), label: '12/31/2026', isUTC: true },
+          ],
+        },
+      },
+      unsupported: [],
+    });
+    // Seven hours ahead, and with an initial value that the reader can change.
+    const day = "DAY BETWEEN timestamp '2026-03-09 17:00:00' AND timestamp '2026-03-10 17:00:00'";
+    expect(
+      convertDate('dateOperatorIsOn', { value: '2026-03-10 00:00:00' }, { prompt: 'On' }, day),
+    ).toMatchObject({
+      part: { valueOptions: { value: [{ value: utc('2026-03-09T17:00:00') }] } },
+      droppedDates: [],
+    });
+  });
+
+  it('finds one time zone for two times of the same day', () => {
+    const times = { value1: '2026-01-01 10:00:00', value2: '2026-01-01 12:00:00', enableTime1: true };
+    const sql = "DAY BETWEEN timestamp '2026-01-01 18:00:00' AND timestamp '2026-01-01 20:00:00'";
+    expect(convertDate('dateOperatorIsBetween', times, undefined, sql).part).toMatchObject({
+      valueOptions: {
+        inputEditor: 'DOUBLE_DATE_TIME_PICKER',
+        value: [{ value: Date.UTC(2026, 0, 1, 18) }, { value: Date.UTC(2026, 0, 1, 20) }],
+      },
+    });
+  });
+
+  it('refuses a fixed date that its SQL does not explain', () => {
+    const on = { value: '2026-03-10 00:00:00' };
+    expect(convertDate('dateOperatorIsOn', on).unsupported).toHaveLength(1);
+    const other = "DAY = timestamp '2020-01-01 00:00:00'";
+    expect(convertDate('dateOperatorIsOn', on, undefined, other).unsupported).toHaveLength(1);
   });
 
   it('refuses a range with a fixed end, unless the reader is asked for it', () => {

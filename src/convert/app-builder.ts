@@ -332,6 +332,17 @@ export class AppBuilder {
     return known.url ? /\/(Feature|Map)Server\/\d+\/?$/i.test(known.url) : !known.layers;
   }
 
+  /** Layers of the web map whose features can be filtered, from the top one. */
+  featureLayers(): Array<{ ref: DataSourceRef; visible: boolean }> {
+    return [...this.mapLayers]
+      .filter(([id, { layer }]) => !this.tables.has(id) && this.hasFeatures(id) && !layer.layers)
+      .map(([, { path, layer }]) => ({
+        ref: { dataSourceId: path, mainDataSourceId: path, rootDataSourceId: MAP_DATA_SOURCE_ID },
+        visible: layer.visibility !== false,
+      }))
+      .reverse();
+  }
+
   /** The layer given, or the one drawn above the others. */
   topLayer(layerId: string | undefined): { path: string; title: string } | undefined {
     const id = layerId && this.mapLayers.has(layerId) ? layerId : undefined;

@@ -48,6 +48,27 @@ const filter: WidgetConverter = async (config, label, { app }) => {
     const fields = [...new Set([...((known?.fields as string[]) ?? []), ...(converted.ref.fields ?? [])])];
     fieldsBySource.set(converted.ref.dataSourceId, { ...converted.ref, fields });
   }
+  // Without filters of its own, all it did was to let readers write theirs.
+  if (config.allowCustom === true || list(config.filters).length === 0) {
+    const layers = app.featureLayers();
+    // It starts with the top layer that the map shows.
+    const start = Math.max(
+      0,
+      layers.findIndex(({ visible }) => visible),
+    );
+    if (layers.length > 0)
+      items.push({
+        type: 'CUSTOM',
+        name: 'Custom filter',
+        icon: null,
+        useDataSources: layers.map(({ ref }, index) => ({ ...ref, checked: index === start })),
+        sqlExprObj: null,
+        autoApplyWhenWidgetOpen: false,
+        collapseFilterExprs: items.length > 0,
+      });
+    for (const { ref } of layers)
+      if (!fieldsBySource.has(ref.dataSourceId)) fieldsBySource.set(ref.dataSourceId, { ...ref });
+  }
   if (items.length === 0) {
     app.report.unsupported(
       'widget',
@@ -56,8 +77,6 @@ const filter: WidgetConverter = async (config, label, { app }) => {
     );
     return undefined;
   }
-  if (config.allowCustom === true)
-    app.report.warn('widget', label, 'Custom filters written by the reader are not carried over.');
   const id = app.addWidget({
     uri: 'widgets/common/filter/',
     label,
@@ -289,12 +308,14 @@ const swipe: WidgetConverter = async (config, label, { app }) => {
   const chosen = (Array.isArray(ids) ? ids : []).filter((id) => typeof id === 'string' && id !== '');
   const paths = await pathsOf(app, chosen);
   const first = app.topLayer(text(config.layer));
-  if (chosen.length === 0 && first) {
+  if (paths.length === 0 && first) {
     paths.push(first.path);
     app.report.warn(
       'widget',
       label,
-      `It named no layer to swipe, so the reader chose one: now it starts with ${first.title}.`,
+      chosen.length === 0
+        ? `It named no layer to swipe, so the reader chose one: now it starts with ${first.title}.`
+        : `Its layers are no longer in the web map: now it starts with ${first.title}.`,
     );
   }
   if (paths.length === 0) {
@@ -497,6 +518,27 @@ export const widgetConverters: Record<string, WidgetConverter> = {
   DistanceAndDirection: distanceAndDirection,
   DistrictLookup: districtLookup,
   Edit: edit,
+  ElevationProfile: (_, label, { app }) =>
+    app.addWidget({
+      uri: 'widgets/arcgis/elevation-profile/',
+      label,
+      config: {
+        useMapWidget: true,
+        activeDataSource: MAP_DATA_SOURCE_ID,
+        generalSettings: {
+          allowExport: true,
+          keepResultsWhenClosed: true,
+          isSelectToolActive: false,
+          isDrawToolActive: false,
+          showGridAxis: true,
+          showAxisTitles: false,
+          showLegend: true,
+          buttonStyle: 'ICONTEXT',
+        },
+        configInfo: {},
+      },
+      ...useMap,
+    }),
   Filter: filter,
   Geocoder: geocoder,
   GeoLookup: geoLookup,
@@ -553,6 +595,20 @@ export const widgetConverters: Record<string, WidgetConverter> = {
   Share: share,
   Slides: bookmark,
   SmartEditor: edit,
+  SuitabilityModeler: (_, label, { app }) =>
+    app.addWidget({
+      uri: 'widgets/arcgis/suitability-modeler/',
+      label,
+      config: {
+        allowExport: true,
+        displayLabel: true,
+        lockSlider: false,
+        serviceUrl: null,
+        itemId: null,
+        itemTitle: null,
+      },
+      ...useMap,
+    }),
   Summary: summary,
   Swipe: swipe,
   TimeSlider: timeline,
@@ -561,7 +617,6 @@ export const widgetConverters: Record<string, WidgetConverter> = {
 
 /** What to use by hand for widgets that are not converted. */
 export const MANUAL_REPLACEMENTS: Record<string, string> = {
-  ElevationProfile: 'Elevation Profile widget',
   ReviewerDashboard: 'Chart widget',
   Survey123: 'Survey widget',
   UrlButton: 'Button widget',

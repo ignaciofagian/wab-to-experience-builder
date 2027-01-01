@@ -79,6 +79,7 @@ export interface WebMapLayer {
   /** What the author of the map allows, when it is less than the service does. */
   capabilities?: unknown;
   disablePopup?: unknown;
+  visibility?: unknown;
   layers?: WebMapLayer[];
 }
 

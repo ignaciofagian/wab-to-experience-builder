@@ -249,6 +249,42 @@ describe('other settings', () => {
     expect(JSON.stringify(find(several, 'swipe').config)).toContain('widget_1-dataSource_1-group-roads');
   });
 
+  it('starts a swipe with the top layer when its own were removed from the map', async () => {
+    const result = await convert(['Swipe', { layerMode: 'mult', defaultLayers: ['gone'] }]);
+    expect(JSON.stringify(find(result, 'swipe').config)).toContain('widget_1-dataSource_1-trees');
+    expect(messages(result)).toContain('Its layers are no longer in the web map: now it starts with Trees.');
+  });
+
+  it('lets readers write their own filters over any layer', async () => {
+    for (const config of [null, { filters: [] }, { filters: [], allowCustom: true }]) {
+      const result = await convert(['Filter', config]);
+      const filter = find(result, 'filter');
+      expect(filter.config.filterItems).toMatchObject([
+        {
+          type: 'CUSTOM',
+          useDataSources: [
+            { dataSourceId: 'dataSource_1-trees', checked: true },
+            { dataSourceId: 'dataSource_1-group-roads', checked: false },
+          ],
+          collapseFilterExprs: false,
+        },
+      ]);
+      expect(JSON.stringify(filter.useDataSources)).toContain('dataSource_1-group-roads');
+      expect(JSON.stringify(filter.useDataSources)).not.toContain('checked');
+      expect(messages(result)).not.toContain('Filter:');
+    }
+  });
+
+  it('converts Elevation Profile and Suitability Modeler', async () => {
+    const result = await convert(['ElevationProfile', {}], ['SuitabilityModeler', {}]);
+    expect(find(result, 'elevation-profile')).toMatchObject({
+      config: { useMapWidget: true, activeDataSource: 'dataSource_1' },
+      useMapWidgetIds: ['widget_1'],
+    });
+    expect(find(result, 'suitability-modeler').useMapWidgetIds).toEqual(['widget_1']);
+    expect(result.report.issues.filter(({ level }) => level === 'unsupported')).toEqual([]);
+  });
+
   it('writes the name of a widget without HTML entities', async () => {
     const { config } = await convert(['Draw', {}, 'Parks &amp; <b>Trees</b>']);
     expect(Object.values(config.widgets).map(({ label }) => label)).toContain('Parks & Trees');

@@ -17,6 +17,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - Apps with a 3D web scene, with Daylight, Slides, Compass and their other tools.
 - The settings of Layer List, Attribute Table, Select, Coordinate, Draw, Measurement and Add Data, and the export of data turned off by the app.
 - The link of the logo, the order of the tables, the zoom after a filter, and the settings of the search box, scale bar, location and overview map.
+- Custom filters written by the reader, filters by fixed dates, Elevation Profile and Suitability Modeler.
 - A layout for phones.
 - Spatial filters, order and result fields of queries, and filters by relative dates.
 - The basemaps of each gallery, and the services, units and barriers of Directions.

@@ -1,8 +1,6 @@
 import type { ExbConfig, Json, LayoutItem, WabPosition } from '../types.ts';
 import type { AppBuilder } from '../convert/app-builder.ts';
 
-/** Places widgets where Web AppBuilder had them. */
-
 type Bbox = LayoutItem['bbox'];
 
 const FILL_PROPS = {
@@ -23,7 +21,6 @@ export function place(widgetId: string, bbox: Bbox, autoProps: Json, hCenter = f
   };
 }
 
-/** Pins the widget to all four sides. */
 export function fill(widgetId: string, inset: Partial<Bbox> = {}): LayoutItem {
   const bbox = { left: '0px', right: '0px', top: '0px', bottom: '0px', ...inset };
   return place(widgetId, bbox, FILL_PROPS);
@@ -55,11 +52,9 @@ export interface ControllerOptions {
   open?: readonly string[];
   vertical?: boolean;
   align?: 'start' | 'center' | 'end';
-  /** Side of the buttons and of the icons in them. */
   button: number;
   icon: number;
   shape?: 'circle' | 'rectangle';
-  /** Distance from one button to the next. */
   step: number;
   color: string;
   iconColor: string;
@@ -245,7 +240,6 @@ export interface GridNode {
   content?: GridNode[];
 }
 
-/** Position of a cell, in percentages of the page. */
 export interface Cell {
   id: string;
   left: number;

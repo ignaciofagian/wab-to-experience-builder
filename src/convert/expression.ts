@@ -39,7 +39,6 @@ export interface ConvertedExpression {
   droppedDates: string[];
   /** Some condition has a value before the reader writes any. */
   filtersAtOnce: boolean;
-  /** Some condition is filled in by the reader. */
   asks: boolean;
 }
 
@@ -54,7 +53,6 @@ const OPERATORS = new Set(
   }),
 );
 
-/** `stringOperatorIsAnyOf` → `STRING_OPERATOR_IS_ANY_OF`. */
 export function convertOperator(operator: string | undefined): string | undefined {
   const name = String(operator ?? '')
     .replace(/([A-Z])/g, '_$1')
@@ -168,7 +166,6 @@ function fixedDates(dates: unknown[], operator: string, sql: string): Array<Json
 interface DateValue {
   inputEditor: string;
   value: Array<Json | null> | null;
-  /** It has everything it compares with. */
   isComplete: boolean;
   /** It has a date of the calendar, which is written in the time zone of the author. */
   hasFixedDate: boolean;
@@ -253,14 +250,12 @@ function convertValue(condition: WabCondition, operator: string, sql: string): J
   };
 }
 
-/** Whether a condition lacks the value it compares with. */
 function lacksValue({ valueObj = {} }: WabCondition, operator: string): boolean {
   if (operator.endsWith('_BLANK')) return false;
   if (operator.endsWith('_BETWEEN')) return isEmpty(valueObj.value1) || isEmpty(valueObj.value2);
   return toChoices(valueObj.value).length === 0;
 }
 
-/** Conditions that can compare a field with another one. */
 const COMPARES_FIELDS =
   /^(STRING_OPERATOR_IS(_NOT)?|NUMBER_OPERATOR_IS(_NOT|_AT_LEAST|_AT_MOST|_LESS_THAN|_GREATER_THAN)?|DATE_OPERATOR_IS_(NOT_ON|(ON_OR_)?(BEFORE|AFTER)|ON))$/;
 

@@ -32,7 +32,6 @@ export interface Analysis {
 /** What each widget asks of Near Me; what is missing keeps the usual value. */
 export interface Setup {
   analyses: Analysis[];
-  /** Address search of the place, with the settings of the Search widget. */
   search?: Json;
   heading?: string;
   prompt?: string;
@@ -57,7 +56,6 @@ export interface Setup {
   upload?: string;
   /** The results were meant to be taken out of the app. */
   exports?: boolean;
-  /** What has no counterpart. */
   lost: string[];
 }
 

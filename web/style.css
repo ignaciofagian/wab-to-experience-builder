@@ -176,8 +176,7 @@ table {
 
 th,
 td {
-  padding: 8px 12px 8px 0;
-  border-bottom: 1px solid var(--line);
+  padding: 6px 12px 6px 0;
   text-align: left;
   vertical-align: top;
 }
@@ -200,7 +199,6 @@ td {
   margin: 12px 0 0;
   padding: 12px;
   overflow: auto;
-  border: 1px solid var(--line);
   border-radius: 6px;
   background: var(--surface);
   font:
@@ -232,7 +230,6 @@ td {
   color: var(--bad);
 }
 
-/* The three steps, joined by a line like the stops of a route. */
 .steps {
   margin: 0;
   padding: 0;
@@ -241,44 +238,16 @@ td {
 }
 
 .steps > li {
-  position: relative;
-  padding: 0 0 44px 60px;
+  padding: 0 0 48px;
   counter-increment: step;
 }
 
-.steps > li::before {
-  position: absolute;
-  top: -4px;
-  left: 0;
-  display: grid;
-  place-items: center;
-  width: 38px;
-  height: 38px;
-  border: 3px solid var(--accent);
-  border-radius: 50%;
-  background: var(--accent);
-  color: var(--on-accent);
-  font-weight: 700;
-  content: counter(step);
+.steps > li > h2::before {
+  content: counter(step) '. ';
 }
 
-.steps > li:not(:last-child)::after {
-  position: absolute;
-  top: 34px;
-  bottom: 4px;
-  left: 17px;
-  width: 4px;
-  background: var(--accent);
-  content: '';
-}
-
-.steps > .waiting::before {
-  background: var(--page);
-  color: var(--accent);
-}
-
-.steps > .waiting::after {
-  opacity: 0.35;
+.steps > .waiting > h2 {
+  color: var(--muted);
 }
 
 .steps > li > h2 {
@@ -322,7 +291,6 @@ button.plain {
   margin: 6px 0 14px;
   padding: 0;
   overflow: auto;
-  border-block: 1px solid var(--line);
   list-style: none;
 }
 
@@ -336,10 +304,6 @@ button.plain {
   padding: 6px 4px;
   font-weight: 400;
   cursor: pointer;
-}
-
-.app-list li + li {
-  border-top: 1px solid var(--line);
 }
 
 .app-list span {
@@ -372,8 +336,6 @@ input[type='checkbox'] {
   margin: 0;
   padding: 10px 12px;
   border: 0;
-  border-bottom: 1px solid var(--line);
-  border-radius: 0;
   background: none;
   font-weight: 400;
   text-align: left;
@@ -381,7 +343,7 @@ input[type='checkbox'] {
 
 .result[aria-current] {
   background: var(--surface);
-  box-shadow: inset 4px 0 var(--accent);
+  font-weight: 600;
 }
 
 #detail h3 {
@@ -396,11 +358,10 @@ input[type='checkbox'] {
 
 .part {
   margin: 0;
-  border-bottom: 1px solid var(--line);
 }
 
 .part > summary {
-  padding: 12px 0;
+  padding: 8px 0;
   color: inherit;
 }
 
@@ -497,12 +458,10 @@ input[type='checkbox'] {
 
 .note {
   max-width: 68ch;
-  padding-left: 14px;
-  border-left: 4px solid var(--warn);
 }
 
 #log-section {
-  margin: 0 0 12px 60px;
+  margin: 0 0 12px;
 }
 
 footer {
@@ -523,19 +482,11 @@ footer {
     flex-direction: column;
   }
 
-  .steps > li {
-    padding-left: 48px;
-  }
-
   .app-list label {
     grid-template-columns: 24px 1fr;
   }
 
   .app-list small {
     grid-column: 2;
-  }
-
-  #log-section {
-    margin-left: 0;
   }
 }

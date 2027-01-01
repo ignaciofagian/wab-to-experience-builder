@@ -13,18 +13,14 @@ import { mix, readableOn, withOpacity } from './colors.ts';
 import type { Frame } from './frame.ts';
 import { addHtml, escapeHtml, type WidgetContext } from '../convert/helpers.ts';
 
-/** The bars of buttons of an app, and the room they take. */
 export interface Bars {
   kind: string;
   panels: ExbConfig['controllerPanels'];
-  /** Buttons that go inside the header. */
   header?: { id: string; width: number };
-  /** What is beside the map. */
   page: LayoutItem[];
   mapInset: { left: string; right: string; top: string; bottom: string };
 }
 
-/** What every bar needs to be made. */
 interface Workshop {
   frame: Frame;
   context: WidgetContext;
@@ -33,7 +29,6 @@ interface Workshop {
   themed: (options: Partial<ControllerOptions>) => ControllerOptions;
 }
 
-/** Settings of a controller with the colors of the theme. */
 export const themedController =
   ({ design, color, iconColor }: Frame, openAtStart: string[]) =>
   (options: Partial<ControllerOptions>): ControllerOptions => ({
@@ -60,7 +55,6 @@ const panel = (position: string, width: number, extra: Json): Json => ({
 const sameSize = (ids: readonly string[], width: number, height: number): ControllerOptions['sizes'] =>
   Object.fromEntries(ids.map((id) => [id, { width, height }]));
 
-/** Buttons at the end of the header. */
 function addHeaderBar(
   bars: Bars,
   { buttons }: Collected,
@@ -84,7 +78,6 @@ function addHeaderBar(
   bars.header = { id, width: buttons.length * button };
 }
 
-/** Column of buttons at the left of the map. */
 function addSideBar(
   bars: Bars,
   { buttons }: Collected,
@@ -110,7 +103,6 @@ function addSideBar(
   bars.mapInset.left = '55px';
 }
 
-/** Colored box with the title and the buttons, in a corner of the map. */
 function addBox(bars: Bars, { buttons, onMap }: Collected, { frame, context, themed }: Workshop): void {
   const { panels } = bars;
   const { app, title } = context;
@@ -148,7 +140,6 @@ function addBox(bars: Bars, { buttons, onMap }: Collected, { frame, context, the
   if (id) onMap.push(pin(id, { right: 10, ...(atBottom ? { bottom: 30 } : { top: 80 }) }, 320, 50));
 }
 
-/** Dark bar with the title and the buttons, at the bottom of the map. */
 function addDarkBar(bars: Bars, { buttons, onMap }: Collected, { context, themed }: Workshop): void {
   const { panels } = bars;
   const { app, title } = context;
@@ -173,7 +164,6 @@ function addDarkBar(bars: Bars, { buttons, onMap }: Collected, { context, themed
   if (id) onMap.push(place(id, { left: '10px', right: '10px', bottom: '42px', height: '46px' }, across));
 }
 
-/** Round buttons at the bottom of the map. */
 function addRoundButtons(
   bars: Bars,
   { buttons, onMap }: Collected,
@@ -204,7 +194,6 @@ function addRoundButtons(
   onMap.push(place(id, { bottom: '10px', width: `${width}px`, height: '44px' }, auto, true));
 }
 
-/** Buttons that the author placed over the map. */
 function addMapButtons(
   bars: Bars,
   { mapButtons, onMap }: Collected,

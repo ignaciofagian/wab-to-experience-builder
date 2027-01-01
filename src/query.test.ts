@@ -284,6 +284,18 @@ describe('relative dates', () => {
     });
   });
 
+  it('keeps the day of authors more than twelve hours ahead', () => {
+    // 10 January in New Zealand, thirteen hours ahead: eleven hours behind would also fit one end.
+    const on = "DAY BETWEEN timestamp '2026-01-09 11:00:00' AND timestamp '2026-01-10 11:00:00'";
+    const value = { value: '2026-01-10 00:00:00' };
+    const expected = { valueOptions: { value: [{ value: Date.UTC(2026, 0, 9, 11) }] } };
+    expect(convertDate('dateOperatorIsOn', value, undefined, on).part).toMatchObject(expected);
+    const after = "DAY > timestamp '2026-01-10 10:59:59'";
+    expect(convertDate('dateOperatorIsAfter', value, undefined, after).part).toMatchObject(expected);
+    const before = "DAY < timestamp '2026-01-09 11:00:00'";
+    expect(convertDate('dateOperatorIsBefore', value, undefined, before).part).toMatchObject(expected);
+  });
+
   it('finds one time zone for two times of the same day', () => {
     const times = { value1: '2026-01-01 10:00:00', value2: '2026-01-01 12:00:00', enableTime1: true };
     const sql = "DAY BETWEEN timestamp '2026-01-01 18:00:00' AND timestamp '2026-01-01 20:00:00'";

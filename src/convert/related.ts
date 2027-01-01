@@ -196,8 +196,12 @@ export const relatedTableCharts: WidgetConverter = async (config, label, { app }
       continue;
     }
     const type = CHART_TYPES[String(settings.chartType)];
-    const [value, category] = [text(settings.dataSeriesField), text(settings.labelField)];
-    if (!type || !value || !category) {
+    const isField = (name: string | undefined): string | undefined =>
+      name === 'esriCTEmptyOption' ? undefined : name;
+    const value = isField(text(settings.dataSeriesField));
+    // Without a field for the labels, each record had its own bar.
+    const category = isField(text(settings.labelField)) ?? to.info.objectIdField;
+    if (!type || !value) {
       drop('Its kind of chart or its fields have no counterpart.');
       continue;
     }
@@ -217,6 +221,7 @@ export const relatedTableCharts: WidgetConverter = async (config, label, { app }
     const single = color.colorType === 'SingleColor' ? hexColor(color.colorInfo) : undefined;
     if (color.colorType && !single) lost.add('the colors by value');
     if (text(settings.description)) lost.add('the descriptions');
+    if (text(settings.labelYAxis)) lost.add('the titles of the category axes');
     const full = plainText(text(settings.chartTitle));
     // Titles could have values of the feature, which a chart cannot show.
     const title = full.replace(/\{[^{}]*\}/g, '').trim();
@@ -244,6 +249,7 @@ export const relatedTableCharts: WidgetConverter = async (config, label, { app }
     app.report.unsupported('widget', label, 'None of its charts could be converted; the widget was dropped.');
     return undefined;
   }
+  if (list(obj(config.searchSourceSettings).sources).length > 0) lost.add('its search box');
   app.report.warn(
     'widget',
     label,

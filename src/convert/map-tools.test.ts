@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { ArcGisClient } from '../arcgis/client.ts';
 import { migrate, type MigrationResult } from '../migrate.ts';
-import type { ExbWidget, Json, WebMapLayer } from '../types.ts';
+import type { ExbWidget, Json, WebMap, WebMapLayer } from '../types.ts';
 
 const ROADS = 'https://example.com/arcgis/rest/services/Roads/FeatureServer/0';
 const OTHER = 'https://example.com/arcgis/rest/services/Other/FeatureServer/0';
@@ -199,6 +199,54 @@ describe('export of data', () => {
     expect(other).toMatchObject({ url: OTHER, disableExport: true });
   });
 
+  const SERVICE = 'https://example.com/arcgis/rest/services/City/MapServer';
+  const migrateWith = (webMap: WebMap | undefined): Promise<MigrationResult> =>
+    migrate(
+      {
+        source: 'https://www.arcgis.com/home/item.html?id=a',
+        portalUrl: 'https://www.arcgis.com',
+        app: {
+          title: 'Town',
+          map: { itemId: 'map1' },
+          widgetPool: {
+            widgets: [
+              {
+                name: 'AttributeTable',
+                label: 'Table',
+                uri: 'widgets/AttributeTable/Widget',
+                config: { hideExportButton: true },
+              },
+            ],
+          },
+        },
+        ...(webMap ? { webMap } : {}),
+      },
+      {
+        getJson: async <T>(url: string): Promise<T> => {
+          if (url !== SERVICE) throw new Error(`No response for ${url}`);
+          const layers = [
+            { id: 0, parentLayerId: -1 },
+            { id: 1, parentLayerId: 0 },
+          ];
+          return { layers } as T;
+        },
+        getText: async () => '',
+      },
+    );
+
+  it('stays off in the layers of a map service, which do not take it from the service', async () => {
+    const { config } = await migrateWith({
+      operationalLayers: [{ id: 'city', title: 'City', url: SERVICE }],
+    });
+    expect(config.dataSources.dataSource_1?.childDataSourceJsons).toMatchObject({
+      city: { childDataSourceJsons: { 0: { childDataSourceJsons: { 1: { disableExport: true } } } } },
+    });
+  });
+
+  it('says that it may be on when the web map cannot be read', async () => {
+    expect(messages(await migrateWith(undefined))).toContain('Table: It did not let readers export data.');
+  });
+
   it('is named when only some widgets offered it', async () => {
     const result = await convert(
       ['AttributeTable', { hideExportButton: true }, 'Table'],
@@ -273,6 +321,15 @@ describe('other settings', () => {
       expect(JSON.stringify(filter.useDataSources)).not.toContain('checked');
       expect(messages(result)).not.toContain('Filter:');
     }
+  });
+
+  it('names the small settings that have no counterpart', async () => {
+    const result = await convert(
+      ['Filter', { zoomto: true, zoombackto: true, filters: [] }],
+      ['Measurement', { measurement: { showLocation: true } }],
+    );
+    expect(messages(result)).toContain('no longer goes back to its first extent');
+    expect(messages(result)).toContain('the Coordinates widget shows locations');
   });
 
   it('converts Elevation Profile and Suitability Modeler', async () => {

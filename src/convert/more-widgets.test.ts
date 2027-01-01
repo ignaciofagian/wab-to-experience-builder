@@ -157,6 +157,40 @@ describe('Related Table Charts', () => {
     );
   });
 
+  it('selects the records of every pair of layers', async () => {
+    const [chart] = charts().charts as Json[];
+    const back = {
+      layerDetails: {
+        polygonLayerInfo: { url: PLACES, title: 'Places' },
+        relatedLayerInfo: { url: AREAS, title: 'Areas' },
+      },
+      chartConfig: { chartType: 'BarChart', dataSeriesField: 'OBJECTID', labelField: 'NAME' },
+    };
+    const result = await convert('RelatedTableCharts', { charts: [chart, back] });
+    // Only the first entry of a widget and a message is read.
+    expect(Object.values(result.config.messageConfigs)).toHaveLength(1);
+    const actions = selections(result);
+    expect(actions).toHaveLength(2);
+    expect(new Set(actions.map((action) => (action as Json).actionId)).size).toBe(2);
+  });
+
+  it('draws one bar for each record without a field for the labels', async () => {
+    const result = await convert('RelatedTableCharts', charts({ labelField: 'esriCTEmptyOption' }));
+    const chart = JSON.stringify(find(result, 'chart')?.config);
+    expect(chart).not.toContain('esriCTEmptyOption');
+    expect(chart).toContain('OBJECTID');
+  });
+
+  it('names the search box and the titles it does not keep', async () => {
+    const searchSourceSettings = { sources: [{ url: PLACES }] };
+    const result = await convert('RelatedTableCharts', {
+      ...charts({ labelYAxis: 'Year' }),
+      searchSourceSettings,
+    });
+    expect(messages(result)).toContain('the titles of the category axes');
+    expect(messages(result)).toContain('its search box');
+  });
+
   it('names the charts it cannot draw', async () => {
     const result = await convert('RelatedTableCharts', charts({ chartType: 'PolarChart' }));
     expect(find(result, 'chart')).toBeUndefined();

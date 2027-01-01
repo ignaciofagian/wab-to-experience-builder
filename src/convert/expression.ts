@@ -116,34 +116,50 @@ const readDate = (value: unknown): number | undefined => {
   return Date.UTC(year, month - 1, day, hour, minute, second);
 };
 
-/** Hours between the time of the author and UTC that explain a date found in the SQL. */
-function shiftsOf(date: unknown, sql: string): number[] {
-  const written = readDate(date);
-  if (written === undefined) return [];
-  const moments = [...sql.matchAll(/'(\d{4}-\d\d-\d\d \d\d:\d\d:\d\d)'/g)].flatMap(
-    ([, moment]) => readDate(moment) ?? [],
-  );
-  // The end of a period is the start of the next day, and "after" is a minute later.
+/** Times from a date to those in the SQL that a time zone can explain, from the shortest. */
+function shiftsOf(written: number, moments: readonly number[]): number[] {
   return moments
-    .flatMap((moment) => [moment - written, moment - DAY - written])
-    .map((shift) => Math.round(shift / (15 * MINUTE)) * 15 * MINUTE)
+    .map((moment) => Math.round((moment - written) / (15 * MINUTE)) * 15 * MINUTE)
     .filter((shift) => Math.abs(shift) <= 14 * 60 * MINUTE)
     .sort((a, b) => Math.abs(a) - Math.abs(b));
 }
+
+/** Where a date is in its condition: the day starts there, ends there, or both. */
+type DateRole = 'start' | 'end' | 'day';
+
+const dateRoles = (operator: string): DateRole[] => {
+  if (operator.endsWith('_BETWEEN')) return ['start', 'end'];
+  if (operator.endsWith('_AFTER')) return [operator.endsWith('_ON_OR_AFTER') ? 'start' : 'end'];
+  if (operator.endsWith('_BEFORE')) return [operator.endsWith('_ON_OR_BEFORE') ? 'end' : 'start'];
+  return ['day'];
+};
 
 /**
  * Dates of the calendar as moments. They were written in the time zone of the author, which
  * is only known by comparing them with the same dates in the SQL, where they are in UTC.
  */
-function fixedDates(dates: unknown[], sql: string): Array<Json | undefined> {
-  const shifts = dates.map((date) => shiftsOf(date, sql));
+function fixedDates(dates: unknown[], operator: string, sql: string): Array<Json | undefined> {
+  const moments = [...sql.matchAll(/'(\d{4}-\d\d-\d\d \d\d:\d\d:\d\d)'/g)].flatMap(
+    ([, moment]) => readDate(moment) ?? [],
+  );
+  const roles = dateRoles(operator);
+  const shifts = dates.map((date, index): number[] => {
+    const written = readDate(date);
+    if (written === undefined) return [];
+    const starts = shiftsOf(written, moments);
+    // A day ends where the next one starts.
+    const ends = shiftsOf(written + DAY, moments);
+    const both = starts.filter((shift) => ends.includes(shift));
+    const wanted = { start: starts, end: ends, day: both }[roles[index] ?? 'day'];
+    return [wanted, starts, ends].find((one) => one.length > 0) ?? [];
+  });
   const known = shifts.filter((one) => one.length > 0);
   // The two ends differ when the clocks changed between them.
   const common = known[0]?.find((shift) => known.every((one) => one.includes(shift)));
   return dates.map((date, index) => {
-    const shift = common ?? shifts[index]?.[0];
+    const shift = shifts[index]?.length ? (common ?? shifts[index][0]) : undefined;
     const written = readDate(date);
-    if (shift === undefined || written === undefined || !shifts[index]?.length) return undefined;
+    if (shift === undefined || written === undefined) return undefined;
     const [year, month, day] = String(date).slice(0, 10).split('-').map(Number);
     return { value: written + shift, label: `${month}/${day}/${year}`, isUTC: true };
   });
@@ -182,6 +198,7 @@ function convertDates({ valueObj }: WabCondition, operator: string, sql: string)
   const fixed = isPicked
     ? fixedDates(
         ends.map(([, date]) => date),
+        operator,
         sql,
       )
     : [];

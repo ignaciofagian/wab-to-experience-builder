@@ -115,6 +115,13 @@ export async function convertSearch(config: Json, label: string, app: AppBuilder
       !positive(source.zoomScale) &&
       source.searchInCurrentMapExtent !== true,
   );
+  const zooming = sources.filter((source) => source.type === 'query' && positive(source.zoomScale));
+  if (zooming.length > 0)
+    app.report.info(
+      'widget',
+      label,
+      `The scale of the map for the results of these layers is not kept: ${zooming.map(({ name }) => text(name) ?? 'layer').join(', ')}.`,
+    );
   const addDefault = (): string =>
     app.addWidget({
       uri: 'widgets/common/search/',

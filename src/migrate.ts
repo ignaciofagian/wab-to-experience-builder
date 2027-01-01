@@ -496,7 +496,7 @@ export async function migrate(
 
   const docked = await dockWidgets(source, convert, color, context);
   app.applyExtentRules();
-  app.applyExportRules();
+  await app.applyExportRules();
   const themeName = theme.replace(/Theme$/, '');
   if (['Launchpad', 'Dart', 'Box'].includes(themeName))
     report.info(

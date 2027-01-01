@@ -26,3 +26,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - A page to convert an app from its link in the browser.
 - A log of each migration, `migration-log.txt`, and the list of migrated widgets in the report.
 - `wab2exb` command-line interface and a TypeScript API.
+
+### Fixed
+
+- Several pairs of related charts in one app: only those of the first pair were updated.
+- Export turned off by the app stays off in the layers inside map services too, and the report says when it cannot be kept.
+- Fixed dates written by authors more than twelve hours ahead of UTC were a day late.
+- Related charts without a field for their labels.
+- The report names the custom filters, search boxes, axis titles and zoom settings that are lost.

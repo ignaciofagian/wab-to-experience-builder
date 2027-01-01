@@ -147,16 +147,10 @@ export class AppBuilder {
 
   /** Notes the current content; the function returned takes away what was added since. */
   checkpoint(): () => void {
-    const parts = [
-      this.widgets,
-      this.layouts,
-      this.utilities,
-      this.views,
-      this.sections,
-      this.messageConfigs,
-    ] as Json[];
+    const parts = [this.widgets, this.layouts, this.utilities, this.views, this.sections] as Json[];
     const known = parts.map((part) => new Set(Object.keys(part)));
     const sources = structuredClone(this.dataSources);
+    const messages = structuredClone(this.messageConfigs);
     const rules = structuredClone([...this.extentRules]);
     return () => {
       parts.forEach((part, index) => {
@@ -164,6 +158,8 @@ export class AppBuilder {
       });
       for (const id of Object.keys(this.dataSources)) delete this.dataSources[id];
       Object.assign(this.dataSources, sources);
+      for (const id of Object.keys(this.messageConfigs)) delete this.messageConfigs[id];
+      Object.assign(this.messageConfigs, messages);
       this.extentRules.clear();
       for (const [id, rule] of rules) this.extentRules.set(id, rule);
     };
@@ -217,19 +213,30 @@ export class AppBuilder {
     return id;
   }
 
+  /** Adds what happens after a message. Only the first entry for each widget and message is read, so they share it. */
+  private addAction(from: string, messageType: string, action: Json): void {
+    const known = Object.values(this.messageConfigs).find(
+      (one) => one.widgetId === from && one.messageType === messageType,
+    );
+    if (known) {
+      (known.actions as Json[]).push(action);
+      return;
+    }
+    const id = this.nextId('messageConfig');
+    this.messageConfigs[id] = { id, widgetId: from, messageType, actions: [action] };
+  }
+
   /** Makes a widget act when another one says that something happened. */
   addMessage(from: string, messageType: string, to: string, actionName: string, config?: Json): void {
-    const id = this.nextId('messageConfig');
-    const action = {
-      actionId: `${to}-${actionName}-1`,
+    this.addAction(from, messageType, {
+      actionId: `${to}-${actionName}-${this.nextId('action')}`,
       widgetId: to,
       messageWidgetId: from,
       actionName,
       description: null,
       ...(config ? { config } : {}),
       version: EXB_VERSION,
-    };
-    this.messageConfigs[id] = { id, widgetId: from, messageType, actions: [action] };
+    });
   }
 
   /** Makes something happen in the data of a layer when a widget says that something happened in another. */
@@ -239,17 +246,15 @@ export class AppBuilder {
     actionName: string,
     config: { messageUseDataSource: DataSourceRef; actionUseDataSource: DataSourceRef } & Json,
   ): void {
-    const id = this.nextId('messageConfig');
-    const action = {
-      actionId: `${actionName.replaceAll(' ', '-')}-${id}`,
+    this.addAction(from, messageType, {
+      actionId: `${actionName.replaceAll(' ', '-')}-${this.nextId('action')}`,
       messageWidgetId: from,
       actionName,
       description: null,
       config,
       version: EXB_VERSION,
       useDataSources: [config.messageUseDataSource, config.actionUseDataSource],
-    };
-    this.messageConfigs[id] = { id, widgetId: from, messageType, actions: [action] };
+    });
   }
 
   /** Reads the layers named in the settings of a widget at once, so that it does not wait for each one. */
@@ -441,7 +446,7 @@ export class AppBuilder {
   }
 
   /** In Experience Builder each layer, and not each widget, says whether it can be exported. */
-  applyExportRules(): void {
+  async applyExportRules(): Promise<void> {
     const { allowed, hidden } = this.exporting;
     if (hidden.length === 0) return;
     if (allowed.length > 0) {
@@ -452,6 +457,23 @@ export class AppBuilder {
       );
       return;
     }
+    if (this.trustsIds)
+      this.report.warn(
+        'widget',
+        hidden.join(', '),
+        'It did not let readers export data. Without the web map, that could only be kept for the layers that the widgets use: turn off the export of the others in their data settings.',
+      );
+    // The layers of a map service do not take the setting from it.
+    await Promise.all(
+      [...this.mapLayers.values()]
+        .filter(
+          ({ layer }) => /\/MapServer\/?$/i.test(layer.url ?? '') && !/Tiled/i.test(layer.layerType ?? ''),
+        )
+        .map(async (parent) => {
+          const ids = [...(await this.serviceParents(parent.layer.url)).keys()];
+          await Promise.all(ids.map((id) => this.subLayerPath(parent, id)));
+        }),
+    );
     for (const path of this.chains.keys()) {
       const node = this.childSource(path);
       if (node) node.disableExport = true;
@@ -535,7 +557,6 @@ export class AppBuilder {
 
   /** Filters by the visible part of the map the layers noted for it. */
   applyExtentRules(): void {
-    const actions: Json[] = [];
     for (const { source, following, fixed } of this.extentRules.values()) {
       if (following.length === 0) continue;
       if (fixed.length > 0) {
@@ -546,8 +567,8 @@ export class AppBuilder {
         );
         continue;
       }
-      actions.push({
-        actionId: `filter-data-record-action-${actions.length + 1}`,
+      this.addAction(MAP_WIDGET_ID, 'EXTENT_CHANGE', {
+        actionId: `filter-data-record-action-${this.nextId('action')}`,
         messageWidgetId: MAP_WIDGET_ID,
         actionName: 'filter data record action',
         description: null,
@@ -564,9 +585,6 @@ export class AppBuilder {
         useDataSources: [{ ...source, fields: [] }],
       });
     }
-    if (actions.length === 0) return;
-    const id = this.nextId('messageConfig');
-    this.messageConfigs[id] = { id, widgetId: MAP_WIDGET_ID, messageType: 'EXTENT_CHANGE', actions };
   }
 
   /** Data source path of a layer or of a numbered sub-layer of a map service. */
@@ -603,21 +621,25 @@ export class AppBuilder {
     return undefined;
   }
 
+  /** Ids of the layers of a map service, with that of the group each one is in; empty when it cannot be read. */
+  private async serviceParents(url: string | undefined): Promise<Map<number, number>> {
+    type Service = { layers?: Array<{ id: number; parentLayerId?: number }> | null };
+    if (!url) return new Map();
+    try {
+      const { layers } = await this.client.getJson<Service>(url.replace(/\/+$/, ''));
+      return new Map(list(layers).map(({ id, parentLayerId }) => [Number(id), Number(parentLayerId ?? -1)]));
+    } catch {
+      return new Map();
+    }
+  }
+
   /** Sub-layers inside service groups carry the ids of those groups in their path. */
   private async subLayerPath(parent: { path: string; layer: WebMapLayer }, id: number): Promise<string> {
     const chain = [id];
-    try {
-      if (parent.layer.url) {
-        type Service = { layers?: Array<{ id: number; parentLayerId?: number }> };
-        const service = await this.client.getJson<Service>(parent.layer.url.replace(/\/+$/, ''));
-        const parents = new Map((service.layers ?? []).map((layer) => [layer.id, layer.parentLayerId ?? -1]));
-        for (let up = parents.get(id) ?? -1; up >= 0 && !chain.includes(up); up = parents.get(up) ?? -1) {
-          chain.unshift(up);
-        }
-      }
-    } catch {
-      // Unreadable service: assume the sub-layer is not inside a group.
-    }
+    // When the service cannot be read, the sub-layer is taken to be outside any group.
+    const parents = await this.serviceParents(parent.layer.url);
+    for (let up = parents.get(id) ?? -1; up >= 0 && !chain.includes(up); up = parents.get(up) ?? -1)
+      chain.unshift(up);
     const path = [parent.path, ...chain].join('-');
     this.chains.set(path, [...(this.chains.get(parent.path) ?? []), ...chain.map(String)]);
     return path;

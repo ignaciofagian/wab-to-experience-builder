@@ -80,6 +80,7 @@ export interface WebMapLayer {
   capabilities?: unknown;
   disablePopup?: unknown;
   visibility?: unknown;
+  layerType?: string;
   layers?: WebMapLayer[];
 }
 

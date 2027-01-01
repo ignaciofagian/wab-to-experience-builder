@@ -127,6 +127,8 @@ Also different:
 - Each layer, and not each widget, says whether its data can be exported. Export stays off when no widget of the app offered it; when only some did, the report names the others.
 - A layer has one initial order for every table. When it cannot be kept, the report names the table.
 - Related charts need the pop-ups of their layer turned on in the web map, to select its features.
+- Measurement does not show the coordinates of a place: the Coordinates widget does.
+- Search results of a layer do not use the scale that the author chose, and the map does not go back to its first extent when a filter is turned off.
 
 ## Use it as a library
 

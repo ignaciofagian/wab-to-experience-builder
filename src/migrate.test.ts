@@ -514,6 +514,16 @@ describe('migrate', () => {
       expect(lost(config)).toEqual([]);
     });
 
+    it('closes the panel of a map button when another one opens', async () => {
+      const at = (left: number): Partial<WabWidget> => ({ position: { left, top: 45, relativeTo: 'map' } });
+      const widgets = [widget('LayerList', at(55)), widget('Legend', at(100))];
+      const { config } = await migrate(input(screen(...widgets)), client);
+      const open = Object.values(config.widgets)
+        .filter(({ uri }) => uri.includes('controller'))
+        .map(({ config }) => (config.behavior as { onlyOpenOne: boolean }).onlyOpenOne);
+      expect(open).toEqual([true, true]);
+    });
+
     it('leaves out hidden groups of the pool', async () => {
       const groups = [{ label: 'Hidden', visible: false, widgets: [widget('Legend')] }];
       const { config } = await migrate(input({ widgetPool: { groups } }), client);

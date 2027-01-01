@@ -212,10 +212,6 @@ byId('download').addEventListener('click', () => {
   save(`${name}.zip`, zip(filesOf(conversions)), 'application/zip');
 });
 
-byId('compare-at').addEventListener('input', ({ target }) => {
-  byId('compare').style.setProperty('--at', `${(target as HTMLInputElement).value}%`);
-});
-
 // A link to this page can carry the app: ?app=<link, id or user name>. The user still starts the conversion.
 appInput.value = new URLSearchParams(location.search).get('app') ?? '';
 updateStart();

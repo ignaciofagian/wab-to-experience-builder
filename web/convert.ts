@@ -77,6 +77,9 @@ export function explainError(error: unknown): string {
   // A blocked cross-origin request fails without a reason, like a lost connection.
   if (error.code === undefined && error.cause instanceof TypeError)
     return 'The server did not answer. It may not allow other pages to read it: use the command-line tool instead.';
+  // A token does not help here.
+  if (/subscription is (canceled|disabled)/i.test(error.message))
+    return 'The ArcGIS organization of this app is closed: its subscription is canceled or disabled.';
   if ([401, 403, 498, 499].includes(error.code ?? 0))
     return 'The app is not public, or the token is not valid. Add a token of an account that can open it.';
   if (error.code === 400 || error.code === 404)

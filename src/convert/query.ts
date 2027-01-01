@@ -263,6 +263,7 @@ export const query: WidgetConverter = async (config, label, { app }) => {
       isOutputFromWidget: true,
     };
     outputs.push(output);
+    if (typeof source.enableExport === 'boolean') app.noteExport(subject, source.enableExport);
     if (hasOwnSymbol(source)) withSymbol.push(name);
     [converted.ref, ...spatial.selections].forEach(use);
   }

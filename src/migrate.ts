@@ -84,7 +84,7 @@ function withOpacity(color: string, opacity: number): string {
 }
 
 function widgetLabel(widget: WabWidget): string {
-  return widget.label?.trim() || widgetName(widget).replace(/([a-z])([A-Z])/g, '$1 $2');
+  return plainText(widget.label) || widgetName(widget).replace(/([a-z])([A-Z])/g, '$1 $2');
 }
 
 /** Readable name of a widget of Experience Builder: `widgets/arcgis/near-me/` is Near Me. */
@@ -492,6 +492,7 @@ export async function migrate(
 
   const docked = await dockWidgets(source, convert, color, context);
   app.applyExtentRules();
+  app.applyExportRules();
   const themeName = theme.replace(/Theme$/, '');
   if (['Launchpad', 'Dart', 'Box'].includes(themeName))
     report.info(

@@ -43,6 +43,12 @@ export interface LayerInfo {
   type: (field: string) => 'STRING' | 'NUMBER' | 'DATE';
 }
 
+interface SourceNode {
+  childDataSourceJsons?: Record<string, SourceNode>;
+  dataViews?: Record<string, Json>;
+  disableExport?: boolean;
+}
+
 type WidgetInput = Omit<ExbWidget, 'id' | 'version'>;
 
 export function jimuType(esriType: string): 'STRING' | 'NUMBER' | 'DATE' {
@@ -74,6 +80,7 @@ export class AppBuilder {
     string,
     { source: DataSourceRef; following: string[]; fixed: string[] }
   >();
+  private readonly exporting = { allowed: [] as string[], hidden: [] as string[] };
   private readonly counters = new Map<string, number>();
   /** Web map layer id → data source path below the web map, and the layer itself. */
   private readonly mapLayers = new Map<string, { path: string; layer: WebMapLayer }>();
@@ -316,6 +323,23 @@ export class AppBuilder {
     return { dataSourceId: id, mainDataSourceId: id, fields: names };
   }
 
+  /** Whether features of the layer can be selected; map services and groups have none of their own. */
+  hasFeatures(layerId: string): boolean {
+    const known = this.mapLayers.get(layerId)?.layer;
+    if (!known) return /_\d+$/.test(layerId);
+    return known.url ? /\/(Feature|Map)Server\/\d+\/?$/i.test(known.url) : !known.layers;
+  }
+
+  /** The layer given, or the one drawn above the others. */
+  topLayer(layerId: string | undefined): { path: string; title: string } | undefined {
+    const id = layerId && this.mapLayers.has(layerId) ? layerId : undefined;
+    const last = [...this.mapLayers]
+      .filter(([one, { layer }]) => !this.tables.has(one) && !layer.layers)
+      .at(-1);
+    const [name, found] = id ? [id, this.mapLayers.get(id)] : (last ?? []);
+    return name && found ? { path: found.path, title: found.layer.title ?? name } : undefined;
+  }
+
   /** Layers of the web map that come from an editable type of service, by id. */
   featureLayerIds(): string[] {
     return [...this.mapLayers].flatMap(([id, { layer }]) =>
@@ -387,15 +411,47 @@ export class AppBuilder {
     };
   }
 
-  /** Part of a layer: the features that meet a condition. The map keeps showing all of them. */
-  addDataView(ref: DataSourceRef, label: string, expression: Json): DataSourceRef {
-    type Node = { childDataSourceJsons?: Record<string, Node>; dataViews?: Record<string, Json> };
-    let node = this.dataSources[ref.rootDataSourceId ?? ref.dataSourceId] as Node | undefined;
-    for (const id of ref.rootDataSourceId ? (this.chains.get(ref.dataSourceId) ?? []) : []) {
+  /** Settings of a layer of the web map, which go below those of the map. */
+  private childSource(path: string): SourceNode | undefined {
+    let node = this.dataSources[MAP_DATA_SOURCE_ID] as SourceNode | undefined;
+    for (const id of this.chains.get(path) ?? []) {
       if (!node) break;
       node.childDataSourceJsons ??= {};
       node = node.childDataSourceJsons[id] ??= {};
     }
+    return node;
+  }
+
+  /** Notes whether a widget let readers export its data. */
+  noteExport(label: string, allowed: boolean): void {
+    (allowed ? this.exporting.allowed : this.exporting.hidden).push(label);
+  }
+
+  /** In Experience Builder each layer, and not each widget, says whether it can be exported. */
+  applyExportRules(): void {
+    const { allowed, hidden } = this.exporting;
+    if (hidden.length === 0) return;
+    if (allowed.length > 0) {
+      this.report.warn(
+        'widget',
+        hidden.join(', '),
+        `It did not let readers export data, but ${allowed.join(', ')} did, so now all of them do. To avoid it, turn off the export of those layers in their data settings.`,
+      );
+      return;
+    }
+    for (const path of this.chains.keys()) {
+      const node = this.childSource(path);
+      if (node) node.disableExport = true;
+    }
+    for (const [id, source] of Object.entries(this.dataSources))
+      if (id !== MAP_DATA_SOURCE_ID && source.isOutputFromWidget !== true) source.disableExport = true;
+  }
+
+  /** Part of a layer: the features that meet a condition. The map keeps showing all of them. */
+  addDataView(ref: DataSourceRef, label: string, expression: Json): DataSourceRef {
+    const node = ref.rootDataSourceId
+      ? this.childSource(ref.dataSourceId)
+      : (this.dataSources[ref.dataSourceId] as SourceNode | undefined);
     if (!node) return ref;
     node.dataViews ??= {};
     const id = `dataView_${Object.keys(node.dataViews).length + 1}`;

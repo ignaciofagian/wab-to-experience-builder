@@ -16,14 +16,8 @@ import {
   type WidgetConverter,
 } from './helpers.ts';
 import { infographic } from './infographic.ts';
-import {
-  businessAnalyst,
-  daylight,
-  distanceAndDirection,
-  drawSettings,
-  geocoder,
-  geoLookup,
-} from './more-widgets.ts';
+import { addData, coordinate, draw, measurement, select } from './map-tools.ts';
+import { businessAnalyst, daylight, distanceAndDirection, geocoder, geoLookup } from './more-widgets.ts';
 import { nearMeConverters } from './near-me.ts';
 import { convertCondition, query } from './query.ts';
 import { districtLookup, relatedTableCharts } from './related.ts';
@@ -82,6 +76,8 @@ const filter: WidgetConverter = async (config, label, { app }) => {
 
 const layerList: WidgetConverter = async (config, label, { app }) => {
   const options = Object.entries(obj(config.layerOptions));
+  const menu = obj(config.contextMenu);
+  const allows = (action: string): boolean => menu[action] !== false;
   const hidden = await pathsOf(
     app,
     options.filter(([, option]) => obj(option).display === false).map(([id]) => id),
@@ -94,9 +90,13 @@ const layerList: WidgetConverter = async (config, label, { app }) => {
       useTickBoxes: true,
       enableLegend: config.showLegend === true,
       expandAllLayers: config.expandAllLayersByDefault === true,
-      goto: true,
-      opacity: true,
-      information: true,
+      goto: allows('ZoomTo'),
+      opacity: allows('Transparency'),
+      popup: allows('EnableOrDisablePopup'),
+      reorderLayers: allows('MoveupOrMovedown'),
+      label: allows('ControlLabels'),
+      visibilityRange: allows('SetVisibilityRange'),
+      information: allows('DescriptionOrShowItemDetailsOrDownload'),
       customizeLayerOptions:
         hidden.length > 0
           ? {
@@ -104,6 +104,8 @@ const layerList: WidgetConverter = async (config, label, { app }) => {
             }
           : {},
     },
+    // Opening the table of a layer is one of these actions.
+    enableDataAction: allows('OpenAttributeTable'),
     ...useMap,
   });
 };
@@ -275,7 +277,17 @@ const swipe: WidgetConverter = async (config, label, { app }) => {
   const ids = String(config.layerMode).startsWith('mult') ? config.defaultLayers : [config.layer];
   if (config.style === 'scope')
     app.report.warn('widget', label, 'The spyglass was replaced by a vertical bar.');
-  const paths = await pathsOf(app, Array.isArray(ids) ? ids : []);
+  const chosen = (Array.isArray(ids) ? ids : []).filter((id) => typeof id === 'string' && id !== '');
+  const paths = await pathsOf(app, chosen);
+  const first = app.topLayer(text(config.layer));
+  if (chosen.length === 0 && first) {
+    paths.push(first.path);
+    app.report.warn(
+      'widget',
+      label,
+      `It named no layer to swipe, so the reader chose one: now it starts with ${first.title}.`,
+    );
+  }
   if (paths.length === 0) {
     app.report.unsupported('widget', label, 'Its layers are not in the web map; the widget was dropped.');
     return undefined;
@@ -372,6 +384,17 @@ const attributeTable: WidgetConverter = async (config, label, { app }) => {
           shown.map(({ id }) => id),
         )
       : [];
+  app.noteExport(label, config.hideExportButton !== true);
+  const sorted = shown.filter(
+    ({ sortField, isDescending }) =>
+      text(sortField) && (isDescending === true || !/^(objectid|fid|oid)(_\d+)?$/i.test(String(sortField))),
+  );
+  if (sorted.length > 0)
+    app.report.info(
+      'widget',
+      label,
+      `Its tables follow the order of the web map, and no longer start sorted: ${sorted.map(({ name, id, sortField }) => `${text(name) ?? id} by ${sortField}`).join(', ')}.`,
+    );
   await app.readLayers({ urls: partial.map((layer) => obj(layer.layer).url) });
   const layersConfig = (await Promise.all(partial.map((layer) => tableLayer(app, layer)))).flat();
   return app.addWidget({
@@ -393,7 +416,7 @@ const attributeTable: WidgetConverter = async (config, label, { app }) => {
       arrangeType: 'TABS',
       pagingStyle: 'SCROLL',
       pageSize: 50,
-      enableAttachments: false,
+      enableAttachments: shown.some(({ showAttachments }) => showAttachments === true),
       enableRelatedRecords: false,
       columnSetting: { responsiveType: 'FIXED', columnWidth: 200, wrapText: false, textAlign: 'start' },
       headerFontSetting: { backgroundColor: '', fontSize: 14, bold: false, color: '' },
@@ -406,24 +429,6 @@ const attributeTable: WidgetConverter = async (config, label, { app }) => {
       editMode: 'SINGLE',
       enableMapExtentFilter: true,
       defaultExtentFilterEnabled: config.filterByMapExtent === true,
-    },
-    ...useMap,
-  });
-};
-
-const measurement: WidgetConverter = (config, label, { app }) => {
-  const settings = { ...obj(config.measurement), ...config };
-  const metric = /meter|hectare/i.test(`${settings.defaultLengthUnit} ${settings.defaultAreaUnit}`);
-  const unit = metric ? 'metric' : 'imperial';
-  return app.addWidget({
-    uri: 'widgets/arcgis/measurement/',
-    label,
-    config: {
-      enableDistance: settings.showDistance !== false,
-      defaultDistanceUnit: unit,
-      enableArea: settings.showArea !== false,
-      defaultAreaUnit: unit,
-      arrangement: 'CLASSIC',
     },
     ...useMap,
   });
@@ -455,21 +460,13 @@ const share: WidgetConverter = (config, label, { app }) => {
   });
 };
 
-/** A widget that works with its default settings. */
-const simple =
-  (uri: string, config: Json = {}, note?: string): WidgetConverter =>
-  (_, label, { app }) => {
-    if (note) app.report.warn('widget', label, note);
-    return app.addWidget({ uri, label, config, ...useMap });
-  };
-
 /** Converters by Web AppBuilder widget name. */
 export const widgetConverters: Record<string, WidgetConverter> = {
   About: (config, label, context) =>
     addHtml(context, label, text(obj(config.about).aboutContent) ?? '<p></p>', {
       padding: { number: [10], unit: 'px' },
     }),
-  AddData: simple('widgets/common/add-data/'),
+  AddData: addData,
   Analysis: analysis,
   AttributeTable: attributeTable,
   BasemapGallery: basemapGallery,
@@ -477,29 +474,10 @@ export const widgetConverters: Record<string, WidgetConverter> = {
   Bookmark: bookmark,
   BusinessAnalyst: businessAnalyst,
   Chart: chart,
-  Coordinate: simple('widgets/arcgis/coordinates/', {
-    coordinateSystem: [
-      {
-        id: 'system-1',
-        name: 'GCS_WGS_1984',
-        wkid: '4326',
-        displayUnit: 'DECIMAL_DEGREES',
-        elevationUnit: 'METRIC',
-        crs: { name: 'GCS_WGS_1984', wkid: 4326 },
-      },
-    ],
-    coordinateDecimal: 5,
-    altitudeDecimal: 2,
-    showSeparators: false,
-    displayOrder: 'XY',
-    widgetStyle: 'CLASSIC',
-  }),
+  Coordinate: coordinate,
   CoordinateConversion: coordinateConversion,
   Directions: directions,
-  Draw: simple(
-    'widgets/arcgis/draw/',
-    drawSettings(['point', 'polyline', 'polygon', 'rectangle', 'circle', 'text']),
-  ),
+  Draw: draw,
   Daylight: daylight,
   DistanceAndDirection: distanceAndDirection,
   DistrictLookup: districtLookup,
@@ -556,18 +534,7 @@ export const widgetConverters: Record<string, WidgetConverter> = {
   Query: query,
   RelatedTableCharts: relatedTableCharts,
   Search: (config, label, { app }) => convertSearch(config, label, app),
-  Select: simple('widgets/common/select/', {
-    useMap: true,
-    dataAttributeInfo: { allowGenerated: false, dataSourceItems: [] },
-    mapInfo: {},
-    interactiveTools: { tools: ['rectangle', 'polygon', 'point'], partiallyWithin: true },
-    spatialSelection: {
-      enable: false,
-      useDataSources: [],
-      relationships: ['Intersects'],
-      buffer: { enable: false, distance: 0, unit: 'Meters' },
-    },
-  }),
+  Select: select,
   Share: share,
   Slides: bookmark,
   SmartEditor: edit,

@@ -1,5 +1,5 @@
 import type { DataSourceRef, Json } from '../types.ts';
-import type { AppBuilder, LayerInfo } from './app-builder.ts';
+import type { AppBuilder, LayerInfo } from '../convert/app-builder.ts';
 
 export type ChartMode = 'feature' | 'category' | 'count' | 'field';
 

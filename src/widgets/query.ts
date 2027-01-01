@@ -1,7 +1,7 @@
 import type { DataSourceRef, Json } from '../types.ts';
-import { MAP_WIDGET_ID, type AppBuilder } from './app-builder.ts';
-import { convertExpression, type WabExpression } from './expression.ts';
-import { list, obj, text, texts, type WidgetConverter } from './helpers.ts';
+import { MAP_WIDGET_ID, type AppBuilder } from '../convert/app-builder.ts';
+import { convertExpression, type WabExpression } from '../convert/expression.ts';
+import { list, obj, text, texts, type WidgetConverter } from '../convert/helpers.ts';
 
 /** Drawing tools; the freehand ones and the rare shapes become the closest one. */
 const TOOLS: Record<string, string> = {

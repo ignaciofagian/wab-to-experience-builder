@@ -1,6 +1,6 @@
 import type { DataSourceRef, Json } from '../types.ts';
-import { MAP_WIDGET_ID, type AppBuilder } from './app-builder.ts';
-import { list, plainText, text, texts } from './helpers.ts';
+import { MAP_WIDGET_ID, type AppBuilder } from '../convert/app-builder.ts';
+import { list, plainText, text, texts } from '../convert/helpers.ts';
 
 const WORLD_GEOCODER = /geocode(-api)?\.arcgis\.com\/arcgis\/rest\/services\/World\/GeocodeServer/i;
 

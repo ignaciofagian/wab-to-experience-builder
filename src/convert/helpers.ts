@@ -1,7 +1,7 @@
 import type { Json } from '../types.ts';
 import { MAP_DATA_SOURCE_ID, MAP_WIDGET_ID, type AppBuilder } from './app-builder.ts';
-export { list, obj, text, texts } from '../json.ts';
 import { convertHtml, linkAddress } from './html.ts';
+export { list, obj, text, texts } from '../json.ts';
 
 export interface WidgetContext {
   app: AppBuilder;
@@ -88,4 +88,10 @@ export function addImage(
       styleConfig: {},
     },
   });
+}
+
+export async function pathsOf(app: AppBuilder, ids: readonly unknown[]): Promise<string[]> {
+  const known = ids.filter((id) => typeof id === 'string' && id !== '') as string[];
+  const paths = await Promise.all(known.map((id) => app.pathInMap(id)));
+  return paths.flatMap((path) => path ?? []);
 }

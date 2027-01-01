@@ -1,7 +1,7 @@
 import type { Json } from '../types.ts';
 import { analysis } from './analysis.ts';
-import { tabbed } from './data-widgets.ts';
-import { list, obj, plainText, text, useMap, type WidgetConverter } from './helpers.ts';
+import { tabbed } from './shared.ts';
+import { list, obj, plainText, text, useMap, type WidgetConverter } from '../convert/helpers.ts';
 import { convertSearch } from './search.ts';
 
 /** Widgets of a few apps, turned into one with other tools. */

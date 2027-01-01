@@ -1,5 +1,5 @@
 import type { Json } from '../types.ts';
-import { findLayer } from './data-widgets.ts';
+import { findLayer } from './shared.ts';
 import {
   layerViewId,
   list,
@@ -9,7 +9,7 @@ import {
   useMap,
   plainText,
   type WidgetConverter,
-} from './helpers.ts';
+} from '../convert/helpers.ts';
 
 /** Edit, Smart Editor and Batch Attribute Editor. */
 

@@ -1,4 +1,4 @@
-import type { GridNode } from './convert/arrangement.ts';
+import type { GridNode } from './layout/arrangement.ts';
 import { list, obj, text, texts } from './json.ts';
 import type { Extent, Json, WabConfig, WabPosition, WabWidget, WabWidgetSet } from './types.ts';
 

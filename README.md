@@ -146,6 +146,19 @@ The package is not on npm yet: run `pnpm build` and install it from the folder.
 
 `pnpm verify` runs the type checker, the linter, the format check, the tests and the build. The most useful report is a public app that does not convert well: open an issue with its link and the migration report.
 
+The code is in `src/`:
+
+| Folder       | What it does                                                                         |
+| ------------ | ------------------------------------------------------------------------------------ |
+| `input.ts`   | Reads the app from a link, a portal or a folder                                      |
+| `migrate.ts` | The steps of a migration, from the app to the new configuration                      |
+| `convert/`   | What every widget uses: layers, expressions, texts and the new app while it is built |
+| `layout/`    | Header, bars of buttons, docked panels, phone layout and colors of each theme        |
+| `widgets/`   | One file for each kind of widget; `registry.ts` says which one converts each widget  |
+| `../web/`    | The page that runs the migration in the browser                                      |
+
+To convert another widget, write its converter in `widgets/`, add it to `registry.ts` and test it with made-up data.
+
 To migrate to an open-source viewer instead, see [wab-to-gisbuilder](https://github.com/ignaciofagian/wab-to-gisbuilder).
 
 ## License

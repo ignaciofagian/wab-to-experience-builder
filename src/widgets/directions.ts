@@ -1,6 +1,15 @@
 import type { DataSourceRef, Json } from '../types.ts';
-import type { AppBuilder } from './app-builder.ts';
-import { layerViewId, list, MAP_VIEW_ID, obj, text, texts, useMap, type WidgetConverter } from './helpers.ts';
+import type { AppBuilder } from '../convert/app-builder.ts';
+import {
+  layerViewId,
+  list,
+  MAP_VIEW_ID,
+  obj,
+  text,
+  texts,
+  useMap,
+  type WidgetConverter,
+} from '../convert/helpers.ts';
 import { layerSource, searchSources, type WabSearchSource } from './search.ts';
 
 const WORLD_ROUTE = 'https://route.arcgis.com/arcgis/rest/services/World/Route/NAServer/Route_World';

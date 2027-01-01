@@ -1,6 +1,15 @@
 import type { DataSourceRef, Json } from '../types.ts';
-import { MAP_DATA_SOURCE_ID } from './app-builder.ts';
-import { layerViewId, list, MAP_VIEW_ID, obj, text, texts, useMap, type WidgetConverter } from './helpers.ts';
+import { MAP_DATA_SOURCE_ID } from '../convert/app-builder.ts';
+import {
+  layerViewId,
+  list,
+  MAP_VIEW_ID,
+  obj,
+  text,
+  texts,
+  useMap,
+  type WidgetConverter,
+} from '../convert/helpers.ts';
 import { drawSettings } from './more-widgets.ts';
 
 const LENGTHS: Record<string, string> = {

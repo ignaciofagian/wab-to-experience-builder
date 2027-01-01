@@ -5,7 +5,8 @@ import { plainText } from './convert/helpers.ts';
 import type { ResolvedInput } from './input.ts';
 import { describeInput } from './input.ts';
 import { MigrationLog } from './log.ts';
-import { migrate, readableOn } from './migrate.ts';
+import { readableOn } from './layout/colors.ts';
+import { migrate } from './migrate.ts';
 import type { ExbConfig, ExbWidget, Json, SizeLayouts, WabConfig, WabPosition, WabWidget } from './types.ts';
 
 const PARCELS = 'https://example.com/arcgis/rest/services/Parcels/MapServer';

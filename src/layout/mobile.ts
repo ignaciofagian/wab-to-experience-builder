@@ -38,7 +38,6 @@ export interface PhoneParts {
   inHeader: boolean;
   links: ReadonlyArray<{ label: string; url: string }>;
   buttons: readonly string[];
-  /** Look of the buttons, taken from the theme. */
   controller: Pick<ControllerOptions, 'open' | 'color' | 'iconColor' | 'activeColor'>;
   searches: readonly string[];
   coordinates: readonly string[];
@@ -137,7 +136,6 @@ export function addPhoneLayouts(
   };
 }
 
-/** Logo placed on the large screen, to show the same one. */
 export function placedLogo(app: AppBuilder, items: readonly LayoutItem[]): string | undefined {
   return items.find(({ widgetId = '' }) => app.widgets[widgetId]?.uri === 'widgets/common/image/')?.widgetId;
 }

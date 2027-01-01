@@ -22,6 +22,8 @@ export interface WabWidget {
   label?: string;
   visible?: boolean;
   openAtStart?: boolean;
+  /** Place among the widgets and groups of the bar. */
+  index?: number;
   position?: WabPosition;
   /** Address of the button image. */
   icon?: string;
@@ -35,6 +37,8 @@ export interface WabWidgetSet {
     id?: string;
     label?: string;
     visible?: boolean;
+    openAtStart?: boolean;
+    index?: number;
     panel?: { position?: WabPosition };
     widgets?: WabWidget[];
   }>;

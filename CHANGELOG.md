@@ -24,6 +24,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - The basemaps of each gallery, and the services, units and barriers of Directions.
 - Tabs for the widgets that shared a cell of the Dashboard theme.
 - A page that guides the migration in three steps: choose the apps, from a link or a user name, review a drawing of each one, and download them together.
+- An online version of the page, with an example to try.
 - A log of each migration, `migration-log.txt`, and the list of migrated widgets in the report.
 - `wab2exb` command-line interface, which converts several apps and lists those of a user, and a TypeScript API.
 
@@ -34,3 +35,6 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - Fixed dates written by authors more than twelve hours ahead of UTC were a day late.
 - Related charts without a field for their labels.
 - The report names the custom filters, search boxes, axis titles and zoom settings that are lost.
+- Gauges stayed empty in the converted app.
+- Wide logos were drawn too small in the header.
+- The widgets of a group lost their place in the bar, and did not open at start when the group did.

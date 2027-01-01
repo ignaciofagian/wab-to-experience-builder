@@ -5,6 +5,8 @@ export interface ArcGisClient {
   /** GETs a JSON document, once per address. ArcGIS REST endpoints get `f=json` added automatically. */
   getJson<T>(url: string, params?: QueryParams): Promise<T>;
   getText(url: string): Promise<string>;
+  /** Without it, the size of the images is not known. */
+  getBytes?(url: string): Promise<Uint8Array>;
 }
 
 export class ArcGisRequestError extends Error {
@@ -75,6 +77,14 @@ export class HttpArcGisClient implements ArcGisClient {
     return this.recorded(
       target,
       this.request(target, url).then((response) => response.text()),
+    );
+  }
+
+  async getBytes(url: string): Promise<Uint8Array> {
+    const target = this.buildUrl(url, {});
+    return this.recorded(
+      target,
+      this.request(target, url).then(async (response) => new Uint8Array(await response.arrayBuffer())),
     );
   }
 

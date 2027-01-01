@@ -162,7 +162,7 @@ export async function migrate(
   const barText = source.titleColor || (design.whiteHeader ? color : readableOn(color));
   const headerLayout =
     hasHeader && design.header === 'bar'
-      ? addHeader(source, title, barText, barColor, headerHeight, bars.header, headerSearch, context)
+      ? await addHeader(source, title, barText, barColor, headerHeight, bars.header, headerSearch, context)
       : undefined;
   const hasTitle = hasHeader || ['box', 'dart'].includes(bars.kind);
   const logo = placedLogo(app, [...Object.values(app.layouts[headerLayout ?? '']?.content ?? {}), ...onMap]);

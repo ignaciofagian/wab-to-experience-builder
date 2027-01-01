@@ -11,8 +11,6 @@ import {
   type WidgetConverter,
 } from '../convert/helpers.ts';
 
-/** Edit, Smart Editor and Batch Attribute Editor. */
-
 /** Names of a list, with the number of the ones left out when there are many. */
 const naming = (names: Iterable<string>): string => {
   const all = [...new Set(names)];

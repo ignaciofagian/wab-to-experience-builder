@@ -14,6 +14,9 @@ const logList = byId('log');
 const results = byId('results');
 const detail = byId('detail');
 
+/** Public app of the Esri Disaster Response Program. */
+const EXAMPLE = 'https://www.arcgis.com/apps/webappviewer/index.html?id=e588a7f3ba0d41388b5052b6444457a8';
+
 let conversions: Conversion[] = [];
 
 function say(message: string, isError = false): void {
@@ -184,6 +187,12 @@ byId('form').addEventListener('submit', (event) => {
     const { apps, total } = await listApps(value, access());
     showApps(value, apps, total);
   });
+});
+
+byId('example').addEventListener('click', () => {
+  appInput.value = EXAMPLE;
+  updateStart();
+  byId<HTMLFormElement>('form').requestSubmit();
 });
 
 byId('apps').addEventListener('submit', (event) => {

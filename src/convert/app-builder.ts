@@ -1,3 +1,4 @@
+import { imageSize, type ImageSize } from '../arcgis/image-size.ts';
 import { ArcGisRequestError, type ArcGisClient } from '../arcgis/client.ts';
 import { portalJson } from '../input.ts';
 import { list, obj, text } from '../json.ts';
@@ -28,7 +29,6 @@ interface LayerField {
 
 /** What a layer says about its fields; aliases and types fall back to safe values. */
 export interface LayerInfo {
-  /** Address of the layer, when it has one. */
   url?: string;
   /** False when the service could not be read. */
   known: boolean;
@@ -39,7 +39,6 @@ export interface LayerInfo {
   relationships: readonly Json[];
   alias: (field: string) => string;
   esriType: (field: string) => string;
-  /** Type in the terms of Experience Builder. */
   type: (field: string) => 'STRING' | 'NUMBER' | 'DATE';
 }
 
@@ -57,7 +56,6 @@ export function jimuType(esriType: string): 'STRING' | 'NUMBER' | 'DATE' {
   return /Integer$|Double$|Single$|OID$/.test(esriType) ? 'NUMBER' : 'STRING';
 }
 
-/** Collects widgets, layouts, data sources and services, and gives them their ids. */
 /** Addresses of the same layer differ in their protocol, their case and the last slash. */
 const plainAddress = (url: string): string =>
   url
@@ -76,7 +74,6 @@ export class AppBuilder {
   readonly sections: ExbConfig['sections'] = {};
   readonly views: ExbConfig['views'] = {};
 
-  /** Whether the web map offers directions. */
   readonly routing: boolean;
 
   private readonly client: ArcGisClient;
@@ -93,7 +90,6 @@ export class AppBuilder {
   /** Web map layer id → data source path below the web map, and the layer itself. */
   private readonly mapLayers = new Map<string, { path: string; layer: WebMapLayer }>();
 
-  /** Ids of the tables of the web map, which have no geometry. */
   private readonly tables: ReadonlySet<unknown>;
 
   constructor(client: ArcGisClient, report: MigrationReport, webMap: WebMap | undefined) {
@@ -134,7 +130,6 @@ export class AppBuilder {
     return portalJson<T>(this.client, portalUrl, resource).catch(() => undefined);
   }
 
-  /** Data source paths of the layers of the web map. */
   layerPaths(): string[] {
     return [...this.mapLayers.values()].map(({ path }) => path);
   }
@@ -172,7 +167,6 @@ export class AppBuilder {
     };
   }
 
-  /** Takes away a widget and the data it produced. */
   removeWidget(id: string): void {
     for (const output of this.widgets[id]?.outputDataSources ?? []) delete this.dataSources[output];
     delete this.widgets[id];
@@ -206,7 +200,6 @@ export class AppBuilder {
     return id;
   }
 
-  /** Registers a service once and returns its id. */
   addUtility(type: 'GEOCODING' | 'PRINTING' | 'ROUTING' | 'GPTask', url: string, label: string): string {
     const known = Object.entries(this.utilities).find(([, utility]) => utility.url === url);
     if (known) return known[0];
@@ -233,7 +226,6 @@ export class AppBuilder {
     this.messageConfigs[id] = { id, widgetId: from, messageType, actions: [action] };
   }
 
-  /** Makes a widget act when another one says that something happened. */
   addMessage(from: string, messageType: string, to: string, actionName: string, config?: Json): void {
     this.addAction(from, messageType, {
       actionId: `${to}-${actionName}-${this.nextId('action')}`,
@@ -269,11 +261,14 @@ export class AppBuilder {
     const found = JSON.stringify(config).matchAll(/"(https?:\/\/[^"\\?]+\/(?:Map|Feature)Server\/\d+)\/*"/g);
     const urls = [...new Set([...found].map(([, url = '']) => url))];
     const next = async (): Promise<void> => {
-      for (let url = urls.pop(); url; url = urls.pop())
-        // A layer that cannot be read is handled by the widget.
-        await this.client.getJson(url).catch(() => undefined);
+      for (let url = urls.pop(); url; url = urls.pop()) await this.client.getJson(url).catch(() => undefined);
     };
     await Promise.all(Array.from({ length: 8 }, next));
+  }
+
+  async imageSize(url: string): Promise<ImageSize | undefined> {
+    const data = await this.client.getBytes?.(url).catch(() => undefined);
+    return data && imageSize(data);
   }
 
   /** Description of a geoprocessing task: `gone` when its server says there is none, nothing when it cannot be read. */
@@ -344,7 +339,6 @@ export class AppBuilder {
     return known.url ? /\/(Feature|Map)Server\/\d+\/?$/i.test(known.url) : !known.layers;
   }
 
-  /** Layers of the web map whose features can be filtered, from the top one. */
   featureLayers(): Array<{ ref: DataSourceRef; visible: boolean }> {
     return [...this.mapLayers]
       .filter(([id, { layer }]) => !this.tables.has(id) && this.hasFeatures(id) && !layer.layers)
@@ -355,7 +349,6 @@ export class AppBuilder {
       .reverse();
   }
 
-  /** The layer given, or the one drawn above the others. */
   topLayer(layerId: string | undefined): { path: string; title: string } | undefined {
     const id = layerId && this.mapLayers.has(layerId) ? layerId : undefined;
     const last = [...this.mapLayers]
@@ -402,7 +395,6 @@ export class AppBuilder {
     return parent ? `${parent.replace(/\/+$/, '')}/${match[2]}` : undefined;
   }
 
-  /** Reads the fields of a layer from its service. */
   async layerInfo(layerId: string | undefined, url: string | undefined): Promise<LayerInfo> {
     type Layer = {
       objectIdField?: string;
@@ -611,7 +603,6 @@ export class AppBuilder {
     return path;
   }
 
-  /** Id in the web map of the layer with an address. */
   layerIdByUrl(url: string): string | undefined {
     const target = plainAddress(url);
     return [...this.mapLayers].find(([, { layer }]) => plainAddress(layer.url ?? '') === target)?.[0];

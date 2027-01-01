@@ -1,4 +1,5 @@
 export { HttpArcGisClient, defaultTokenHosts, type ArcGisClient } from './arcgis/client.ts';
+export { findApps, type AppListing } from './catalog.ts';
 export { EXB_VERSION } from './convert/app-builder.ts';
 export { describeInput, type ResolvedInput } from './input.ts';
 export { resolveInput } from './local-input.ts';

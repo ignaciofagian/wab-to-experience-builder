@@ -1,63 +1,82 @@
 # wab-to-experience-builder
 
-Converts [ArcGIS Web AppBuilder](https://doc.arcgis.com/en/web-appbuilder/) apps to [ArcGIS Experience Builder](https://doc.arcgis.com/en/experience-builder/) configurations.
+Moves your [ArcGIS Web AppBuilder](https://doc.arcgis.com/en/web-appbuilder/) apps to [ArcGIS Experience Builder](https://doc.arcgis.com/en/experience-builder/).
 
-Esri is retiring Web AppBuilder and its apps have to be rebuilt by hand. This tool writes a first version of the new app, with the same web map, header, widgets and settings, a report of what is left to do and a log of the migration.
+Esri is retiring Web AppBuilder, and its apps have to be rebuilt by hand. This tool writes a first version of each new app, with the same web map, header, widgets, colors and settings, and a report of what is left to do. Your original apps are not changed.
 
-> **Beta.** Review every converted app before publishing it.
+![The page lists the apps of a user, converts three of them, draws the new layout and shows what is left to do](docs/demo.gif)
 
-## Use
+> **Beta.** Converted apps have been opened in the Experience Builder viewer, but not yet in the editor of the Developer Edition. Review every app before publishing it.
 
-It needs [Node.js](https://nodejs.org) 22.18 or later and [pnpm](https://pnpm.io).
+## Start
+
+You need [Node.js](https://nodejs.org) 22.18 or later and [pnpm](https://pnpm.io).
 
 ```sh
 git clone https://github.com/ignaciofagian/wab-to-experience-builder.git
 cd wab-to-experience-builder
 pnpm install
-```
-
-### In the browser
-
-```sh
 pnpm web
 ```
 
-Paste the link of the app and press **Convert**. The page shows the log while it works, then the report, and lets you download the new `config.json`. Everything runs in the browser: there is no server.
+The page that opens has three steps:
 
-`pnpm build:web` writes the page to `dist-web/`, ready for any static web server. A link to it can carry the app: `?app=<link or item id>`.
+1. **Choose your apps.** Paste the link of an app, or write your ArcGIS user name to see all your apps and select several.
+2. **Review the result.** You see a drawing of each new app and the list of what changed or could not be migrated.
+3. **Open it in Experience Builder.** Download a ZIP file with the new apps and follow the steps of the page.
 
-Some ArcGIS Enterprise portals do not let other pages read them. Use the command line for those.
+Everything happens in your browser. Apps go from their portal to the page and nowhere else.
 
-### On the command line
+### Which apps it can read
 
-```sh
-pnpm cli "https://www.arcgis.com/apps/webappviewer/index.html?id=<app id>"
-```
+| Your apps                           | What to do                                                                     |
+| ----------------------------------- | ------------------------------------------------------------------------------ |
+| Public, in ArcGIS Online            | Paste the link, or your user name                                              |
+| Private, in ArcGIS Online           | Add an ArcGIS token                                                            |
+| In ArcGIS Enterprise                | Paste the link, or write the address of the portal and your user name or an id |
+| Made with the Developer Edition     | Paste the address where the app is published                                   |
+| Downloaded, in a folder             | Use the command line                                                           |
+| In a portal that blocks other pages | Use the command line                                                           |
 
-The input can be:
+A token is sent only to the servers of its portal. It is not saved, and it never appears in the files or the log.
 
-- the link or item id of an app in ArcGIS Online or ArcGIS Enterprise,
-- the address of an app made with the Developer Edition,
-- a local app folder, or its `config.json`.
+### Open the app in Experience Builder
 
-For an app that is not public, set an ArcGIS token in `ARCGIS_TOKEN`. It is sent only to the hosts of that portal and never written to the output.
-
-Three files are written to `out/<app title>/`:
-
-- `config.json`, the Experience Builder app,
-- `migration-report.md`, what each widget became, what was not converted and what works differently,
-- `migration-log.txt`, every step and request of the migration, with its time and its error if it failed. Add `--verbose` to see it while it works.
-
-### Open the result in Experience Builder Developer Edition
+You need Experience Builder Developer Edition 1.22 or later.
 
 1. Create a blank app in Experience Builder and close it.
 2. Find its folder, `server/public/apps/<number>/`.
-3. Replace `resources/config/config.json` in that folder with the converted file.
+3. Replace `resources/config/config.json` in that folder with the converted `config.json`.
 4. Open the app again, review it and save it.
 
-These steps have not been tested yet; converted apps have only been opened in the Experience Builder viewer. The file uses the format of Experience Builder 1.22, so it needs that version or a later one.
+These steps have not been tested yet. There is no tested way to load the file into ArcGIS Online either: to publish the app, download it from the Developer Edition and host it on your web server.
+
+## Command line
+
+```sh
+pnpm cli "https://www.arcgis.com/apps/webappviewer/index.html?id=<app id>"
+pnpm cli <app id> <another app id> ./my-app-folder
+pnpm cli --list <user name>
+```
+
+It accepts links, item ids, addresses of Developer Edition apps, and local folders or `config.json` files. `--list` shows the apps of a user without converting them. For apps that are not public, set an ArcGIS token in `ARCGIS_TOKEN`; for the ids and users of ArcGIS Enterprise, add `--portal <address>`.
+
+Each app gets three files in `out/<app title>/`:
+
+- `config.json`, the Experience Builder app,
+- `migration-report.md`, what each widget became, what was not converted and what works differently,
+- `migration-log.txt`, every step and request of the migration. Add `--verbose` to see it while it works.
+
+## Host the page for your team
+
+`pnpm build:web` writes the page to `dist-web/`, ready for any static web server. A link to it can carry the app or the user name: `?app=<link, item id or user name>`.
 
 ## What is converted
+
+Most widgets, with their settings, and the layout and colors of the ten themes of Web AppBuilder.
+
+<details>
+<summary>Widgets, and what each one becomes</summary>
 
 | Web AppBuilder                                                                                   | Experience Builder                                 |
 | ------------------------------------------------------------------------------------------------ | -------------------------------------------------- |
@@ -96,9 +115,10 @@ These steps have not been tested yet; converted apps have only been opened in th
 | Add Data, with the places it searches                                                            | Add Data                                           |
 | Legend                                                                                           | Legend                                             |
 
-### Themes
+</details>
 
-The new app keeps the layout and the colors of its theme:
+<details>
+<summary>Themes, and what is kept of each one</summary>
 
 | Theme                 | What is kept                                                                 |
 | --------------------- | ---------------------------------------------------------------------------- |
@@ -111,9 +131,14 @@ The new app keeps the layout and the colors of its theme:
 | Box                   | Colored box with the title and the buttons, in its corner                    |
 | Billboard, Pocket     | Buttons and search over the map                                              |
 
+</details>
+
+### What you have to do by hand
+
 Without a counterpart in Experience Builder: Grid Overlay, Gridded Reference Graphic, Emergency Response Guide, Threat Analysis, Visibility, Parcel Drafter, Report Feature and 3DFx. These and custom widgets are not converted, and the report names each one.
 
-Also different:
+<details>
+<summary>What works differently</summary>
 
 - Buttons are drawn by the widget controller, so their icons and animations are those of Experience Builder. Images chosen by the author are kept.
 - In the Dashboard theme, cells whose widgets are not converted give their space to the others.
@@ -129,6 +154,8 @@ Also different:
 - Related charts need the pop-ups of their layer turned on in the web map, to select its features.
 - Measurement does not show the coordinates of a place: the Coordinates widget does.
 - Search results of a layer do not use the scale that the author chose, and the map does not go back to its first extent when a filter is turned off.
+
+</details>
 
 ## Use it as a library
 

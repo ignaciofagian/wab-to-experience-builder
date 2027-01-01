@@ -21,13 +21,18 @@ body {
   background: var(--page);
   color: var(--text);
   font:
-    16px/1.5 system-ui,
+    17px/1.5 Seravek,
+    'Gill Sans Nova',
+    Ubuntu,
+    Calibri,
+    'DejaVu Sans',
+    source-sans-pro,
     sans-serif;
 }
 
 main,
 footer {
-  max-width: 860px;
+  max-width: 900px;
   margin: 0 auto;
   padding: 0 20px;
 }
@@ -38,8 +43,11 @@ main {
 
 h1 {
   margin: 0;
-  font-size: 1.75rem;
-  line-height: 1.2;
+  max-width: 26ch;
+  font-size: 2.25rem;
+  line-height: 1.1;
+  letter-spacing: -0.01em;
+  text-wrap: balance;
 }
 
 h2 {
@@ -54,7 +62,8 @@ h3 {
 }
 
 .lead {
-  margin: 8px 0 28px;
+  max-width: 62ch;
+  margin: 12px 0 36px;
   color: var(--muted);
 }
 
@@ -137,25 +146,22 @@ footer {
 }
 
 #status {
-  min-height: 1.5em;
-  margin: 20px 0;
+  margin: 20px 0 0;
+}
+
+#progress {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+#status:empty,
+#progress:empty {
+  display: none;
 }
 
 #status.error {
   color: var(--bad);
-}
-
-.counts {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px 24px;
-  margin: 8px 0 20px;
-  padding: 0;
-  list-style: none;
-}
-
-.counts strong {
-  font-variant-numeric: tabular-nums;
 }
 
 .table {
@@ -187,16 +193,6 @@ td:first-child {
 
 td {
   overflow-wrap: anywhere;
-}
-
-#log-section {
-  margin-top: 36px;
-}
-
-.log-title {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
 }
 
 .log {
@@ -236,6 +232,279 @@ td {
   color: var(--bad);
 }
 
+/* The three steps, joined by a line like the stops of a route. */
+.steps {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  counter-reset: step;
+}
+
+.steps > li {
+  position: relative;
+  padding: 0 0 44px 60px;
+  counter-increment: step;
+}
+
+.steps > li::before {
+  position: absolute;
+  top: -4px;
+  left: 0;
+  display: grid;
+  place-items: center;
+  width: 38px;
+  height: 38px;
+  border: 3px solid var(--accent);
+  border-radius: 50%;
+  background: var(--accent);
+  color: var(--on-accent);
+  font-weight: 700;
+  content: counter(step);
+}
+
+.steps > li:not(:last-child)::after {
+  position: absolute;
+  top: 34px;
+  bottom: 4px;
+  left: 17px;
+  width: 4px;
+  background: var(--accent);
+  content: '';
+}
+
+.steps > .waiting::before {
+  background: var(--page);
+  color: var(--accent);
+}
+
+.steps > .waiting::after {
+  opacity: 0.35;
+}
+
+.steps > li > h2 {
+  margin-bottom: 14px;
+}
+
+.waiting-text {
+  margin: 0;
+  color: var(--muted);
+}
+
+.steps > li:not(.waiting) > .waiting-text {
+  display: none;
+}
+
+.hint {
+  max-width: 68ch;
+  margin: 8px 0 0;
+}
+
+.list-title {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-top: 28px;
+}
+
+.list-title h3 {
+  margin: 0;
+}
+
+button.plain {
+  border: 0;
+  background: none;
+  color: var(--accent);
+}
+
+.app-list {
+  max-height: 340px;
+  margin: 6px 0 14px;
+  padding: 0;
+  overflow: auto;
+  border-block: 1px solid var(--line);
+  list-style: none;
+}
+
+.app-list label {
+  display: grid;
+  grid-template-columns: 24px 1fr auto;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  margin: 0;
+  padding: 6px 4px;
+  font-weight: 400;
+  cursor: pointer;
+}
+
+.app-list li + li {
+  border-top: 1px solid var(--line);
+}
+
+.app-list span {
+  overflow-wrap: anywhere;
+}
+
+.app-list small {
+  color: var(--muted);
+}
+
+input[type='checkbox'] {
+  width: 20px;
+  min-height: 20px;
+  margin: 0;
+  accent-color: var(--accent);
+}
+
+.results {
+  margin: 0 0 24px;
+  padding: 0;
+  list-style: none;
+}
+
+.result {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 0 16px;
+  width: 100%;
+  margin: 0;
+  padding: 10px 12px;
+  border: 0;
+  border-bottom: 1px solid var(--line);
+  border-radius: 0;
+  background: none;
+  font-weight: 400;
+  text-align: left;
+}
+
+.result[aria-current] {
+  background: var(--surface);
+  box-shadow: inset 4px 0 var(--accent);
+}
+
+#detail h3 {
+  margin: 0;
+  font-size: 1.125rem;
+  overflow-wrap: anywhere;
+}
+
+#detail h3 + p {
+  margin: 0 0 12px;
+}
+
+.part {
+  margin: 0;
+  border-bottom: 1px solid var(--line);
+}
+
+.part > summary {
+  padding: 12px 0;
+  color: inherit;
+}
+
+.preview {
+  position: relative;
+  width: 100%;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: #ffffff;
+}
+
+/* Drawn with the sizes of a real window and made smaller. */
+.preview-screen {
+  position: absolute;
+  top: 0;
+  left: 0;
+  display: flex;
+  flex-direction: column;
+  color: #242424;
+  font:
+    16px/1.3 Calibri,
+    sans-serif;
+  transform-origin: 0 0;
+}
+
+.preview-body {
+  flex: 1;
+}
+
+.preview-header,
+.preview-footer,
+.preview-body {
+  position: relative;
+}
+
+.preview-item {
+  position: absolute;
+  overflow: hidden;
+}
+
+.preview-map {
+  background-color: #dfe9e4;
+  background-image:
+    repeating-linear-gradient(28deg, transparent 0 88px, #ffffff 88px 94px),
+    repeating-linear-gradient(-58deg, transparent 0 128px, #ffffff 128px 133px);
+}
+
+.preview-text {
+  display: flex;
+  align-items: center;
+  padding: 0 8px;
+  font-size: 20px;
+  white-space: nowrap;
+}
+
+.preview-image {
+  border-radius: 4px;
+  background: rgb(255 255 255 / 55%);
+}
+
+.preview-search,
+.preview-panel {
+  padding: 6px 10px;
+  border: 1px solid #c5cdd1;
+  background: #ffffff;
+  color: #4b565c;
+}
+
+.preview-buttons {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  padding: 4px;
+}
+
+.preview-buttons.vertical {
+  flex-direction: column;
+  justify-content: flex-start;
+}
+
+.preview-buttons span {
+  width: 30px;
+  height: 30px;
+  border: 2px solid #ffffff;
+  border-radius: 5px;
+  background: rgb(0 0 0 / 35%);
+}
+
+.instructions li {
+  margin-bottom: 6px;
+}
+
+.note {
+  max-width: 68ch;
+  padding-left: 14px;
+  border-left: 4px solid var(--warn);
+}
+
+#log-section {
+  margin: 0 0 12px 60px;
+}
+
 footer {
   padding-top: 32px;
   padding-bottom: 32px;
@@ -252,5 +521,21 @@ footer {
 
   .row {
     flex-direction: column;
+  }
+
+  .steps > li {
+    padding-left: 48px;
+  }
+
+  .app-list label {
+    grid-template-columns: 24px 1fr;
+  }
+
+  .app-list small {
+    grid-column: 2;
+  }
+
+  #log-section {
+    margin-left: 0;
   }
 }

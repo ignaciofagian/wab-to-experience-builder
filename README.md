@@ -27,9 +27,9 @@ Beta. Converted apps have been opened in the Experience Builder viewer, but not 
 3. Review the result, and what is left to do.
 4. Download the new apps and [open them in Experience Builder](#open-the-result-in-experience-builder).
 
-![The page lists the apps of a user, converts three of them and shows what is left to do](docs/demo.gif)
+![The page converts an earthquake map, shows a preview of the new app and lists what is left to do](docs/demo.gif)
 
-The conversion happens in your browser. Apps go from their portal to the page and nowhere else.
+The conversion happens in your browser. This project has no server. For the preview of public apps, the print service of Esri or of your portal draws the map.
 
 ### Apps it can read
 

@@ -58,15 +58,9 @@ async function busy(job: () => Promise<void>): Promise<void> {
   }
 }
 
-/** Steps 2 and 3 show their content once there is something in them. */
 function unlock(isReady: boolean): void {
-  for (const [step, content] of [
-    ['step-review', 'review'],
-    ['step-open', 'open'],
-  ] as const) {
-    byId(step).classList.toggle('waiting', !isReady);
-    byId(content).hidden = !isReady;
-  }
+  byId('step-review').hidden = !isReady;
+  byId('step-open').hidden = !isReady;
 }
 
 function reset(): void {
@@ -112,8 +106,7 @@ async function convertAll(apps: ReadonlyArray<{ link: string; title?: string }>)
       const message = create('p', '', 'result');
       message.append(create('strong', title), create('span', explainError(error), 'unsupported'));
       row.append(message);
-      byId('step-review').classList.remove('waiting');
-      byId('review').hidden = false;
+      byId('step-review').hidden = false;
     }
     results.append(row);
   }
@@ -217,6 +210,10 @@ byId('download').addEventListener('click', () => {
   if (!first) return;
   const name = second ? 'experience-builder-apps' : slugify(first.title);
   save(`${name}.zip`, zip(filesOf(conversions)), 'application/zip');
+});
+
+byId('compare-at').addEventListener('input', ({ target }) => {
+  byId('compare').style.setProperty('--at', `${(target as HTMLInputElement).value}%`);
 });
 
 // A link to this page can carry the app: ?app=<link, id or user name>. The user still starts the conversion.

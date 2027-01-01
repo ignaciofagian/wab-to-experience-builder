@@ -3,6 +3,9 @@ import { LEVEL_TITLES } from '../src/report.ts';
 import type { Conversion } from './convert.ts';
 import { create } from './dom.ts';
 import { drawPreview } from './preview.ts';
+import { readWebMap, type WebMapPicture } from './web-map.ts';
+
+const webMaps = new WeakMap<object, Promise<WebMapPicture | undefined>>();
 
 function table(headers: string[], rows: string[][]): HTMLElement {
   const wrapper = create('div', '', 'table');
@@ -70,12 +73,27 @@ export function verdict(report: MigrationReport): string {
   return changed > 0 ? `All migrated, ${changed} with differences` : 'All migrated';
 }
 
-export function showDetail(container: HTMLElement, { title, config, report }: Conversion): void {
-  const caption = create('p', 'Drawing of the layout on a large screen, without the map data.', 'hint');
+const CAPTIONS: Record<string, string> = {
+  loading: 'Drawing the map…',
+  ready:
+    'Preview on a large screen. Numbers, charts and the contents of some panels are placeholders, and some map symbols can look different.',
+  missing:
+    'Preview on a large screen, without its map, which could not be drawn here. Numbers, charts and the contents of some panels are placeholders.',
+};
+
+export function showDetail(container: HTMLElement, conversion: Conversion): void {
+  const { title, config, report, isPublic } = conversion;
+  const webMap = webMaps.get(config) ?? (isPublic ? readWebMap(config) : Promise.resolve(undefined));
+  webMaps.set(config, webMap);
+  const preview = drawPreview(config, title, webMap);
+  const caption = create('p', CAPTIONS.loading, 'hint');
+  new MutationObserver(() => {
+    caption.textContent = CAPTIONS[preview.dataset.map ?? 'missing'] ?? '';
+  }).observe(preview, { attributeFilter: ['data-map'] });
   container.replaceChildren(
     create('h3', title),
     create('p', `${verdict(report)}.`),
-    drawPreview(config, title),
+    preview,
     caption,
     ...reportParts(report),
   );

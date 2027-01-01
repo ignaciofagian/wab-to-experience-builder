@@ -35,7 +35,7 @@ const AREA_SYMBOL = {
   outline: { type: 'esriSLS', style: 'esriSLSSolid', color: [21, 99, 184, 255], width: 2 },
 };
 
-interface Analysis {
+export interface Analysis {
   type: 'proximity' | 'closest' | 'summary';
   id?: string;
   url?: string;
@@ -53,7 +53,7 @@ interface Analysis {
 }
 
 /** What each widget asks of Near Me; what is missing keeps the usual value. */
-interface Setup {
+export interface Setup {
   analyses: Analysis[];
   /** Address search of the place, with the settings of the Search widget. */
   search?: Json;
@@ -113,7 +113,7 @@ const fieldNames = (fields: unknown, key = 'expression'): string[] =>
   list(fields).flatMap((field) => text(field[key]) ?? []);
 
 /** First field of a title: the rows of Near Me show only one. */
-const titleField = (title: unknown): string | undefined =>
+export const titleField = (title: unknown): string | undefined =>
   /\{([^{}/]+)\}/.exec(plainText(text(title)))?.[1]?.trim();
 
 function transparent(symbol: Json): Json {
@@ -482,7 +482,7 @@ function pdfReport(
   };
 }
 
-async function convertSetup(
+export async function convertSetup(
   setup: Setup,
   label: string,
   context: WidgetContext,

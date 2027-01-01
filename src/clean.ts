@@ -89,6 +89,7 @@ export function cleanApp(value: unknown): WabConfig {
   const map = obj(app.map);
   const theme = obj(app.theme);
   const extent = obj(map.mapOptions).extent;
+  const viewpoint = obj(obj(map.mapOptions).initialState).viewpoint;
   const grid = cleanGrid(obj(obj(obj(app.layoutDefinition).layout).config).content);
   return defined({
     title: text(app.title),
@@ -106,7 +107,10 @@ export function cleanApp(value: unknown): WabConfig {
       itemId: text(map.itemId),
       portalUrl: text(map.portalUrl),
       '3D': map['3D'] === true,
-      mapOptions: extent ? { extent: obj(extent) as unknown as Extent } : undefined,
+      mapOptions: defined({
+        extent: extent ? (obj(extent) as unknown as Extent) : undefined,
+        viewpoint: viewpoint ? obj(viewpoint) : undefined,
+      }),
     }),
     widgetOnScreen: cleanSet(app.widgetOnScreen),
     widgetPool: cleanSet(app.widgetPool),

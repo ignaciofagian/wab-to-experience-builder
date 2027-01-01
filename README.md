@@ -59,32 +59,38 @@ These steps have not been tested yet; converted apps have only been opened in th
 
 ## What is converted
 
-| Web AppBuilder                                                                           | Experience Builder                                 |
-| ---------------------------------------------------------------------------------------- | -------------------------------------------------- |
-| Web map and initial extent                                                               | Map widget                                         |
-| Title, subtitle, logo, links and color                                                   | Header and theme color                             |
-| Zoom, Home, My Location, Scalebar, Overview Map, Full Screen, Extent Navigate            | Tools of the Map widget                            |
-| Widgets of the header or the panel                                                       | Widget Controller                                  |
-| Splash                                                                                   | Splash window                                      |
-| About                                                                                    | Text                                               |
-| Search, with its own locators and layers                                                 | Search                                             |
-| Filter and Query, with conditions, values asked to the reader, spatial filters and order | Filter and Query                                   |
-| Layer List, with its hidden layers                                                       | Map Layers                                         |
-| Print, with the templates of its service                                                 | Print                                              |
-| Infographic, with its texts, images, numbers, gauges and charts                          | A panel with the same cells: Text, Image and Chart |
-| Chart, with its filters and colors                                                       | Chart, in tabs when there are several              |
-| Near Me, Screening, Situation Awareness, Incident Analysis, Public Notification          | Near Me, with its search and directions            |
-| Edit, Smart Editor, Batch Attribute Editor                                               | Edit, with its fields and tools                    |
-| Group Filter                                                                             | Filter                                             |
-| Summary                                                                                  | Text with the statistics of the layer              |
-| Info Summary                                                                             | Table with the features in view                    |
-| Geoprocessing                                                                            | Analysis, with its task as a custom tool           |
-| Analysis                                                                                 | Analysis, with the same tools                      |
-| Time Slider, Coordinate Conversion                                                       | Timeline, Coordinate Conversion                    |
-| Bookmark, Swipe, Measurement, Share                                                      | The widget of the same name, with its settings     |
-| Basemap Gallery, with its own basemaps                                                   | Basemap Gallery                                    |
-| Directions, with its services, units and barriers                                        | Directions                                         |
-| Add Data, Attribute Table, Coordinate, Draw, Legend, Select                              | The equivalent widget, with default settings       |
+| Web AppBuilder                                                                                   | Experience Builder                                 |
+| ------------------------------------------------------------------------------------------------ | -------------------------------------------------- |
+| Web map and initial extent                                                                       | Map widget                                         |
+| Title, subtitle, logo, links and color                                                           | Header and theme color                             |
+| Zoom, Home, My Location, Scalebar, Overview Map, Full Screen, Extent Navigate, Compass, Navigate | Tools of the Map widget                            |
+| Widgets of the header or the panel                                                               | Widget Controller                                  |
+| Splash                                                                                           | Splash window                                      |
+| About                                                                                            | Text                                               |
+| Search, with its own locators and layers                                                         | Search                                             |
+| Filter and Query, with conditions, values asked to the reader, spatial filters and order         | Filter and Query                                   |
+| Layer List, with its hidden layers                                                               | Map Layers                                         |
+| Print, with the templates of its service                                                         | Print                                              |
+| Infographic, with its texts, images, numbers, gauges and charts                                  | A panel with the same cells: Text, Image and Chart |
+| Chart, with its filters and colors                                                               | Chart, in tabs when there are several              |
+| Near Me, Screening, Situation Awareness, Incident Analysis, Public Notification                  | Near Me, with its search and directions            |
+| Edit, Smart Editor, Batch Attribute Editor                                                       | Edit, with its fields and tools                    |
+| District Lookup                                                                                  | Near Me, with the related place below              |
+| Related Table Charts                                                                             | Chart, for the feature selected in the map         |
+| Distance and Direction                                                                           | Draw, with measurements                            |
+| Geo Lookup                                                                                       | Add Data and Analysis, to join the data            |
+| Business Analyst                                                                                 | Business Analyst, with infographics                |
+| Daylight, Slides, 3D Measurement                                                                 | 3D Toolbox, Bookmark, Measurement                  |
+| Group Filter                                                                                     | Filter                                             |
+| Summary                                                                                          | Text with the statistics of the layer              |
+| Info Summary                                                                                     | Table with the features in view                    |
+| Geoprocessing                                                                                    | Analysis, with its task as a custom tool           |
+| Analysis                                                                                         | Analysis, with the same tools                      |
+| Time Slider, Coordinate Conversion                                                               | Timeline, Coordinate Conversion                    |
+| Bookmark, Swipe, Measurement, Share                                                              | The widget of the same name, with its settings     |
+| Basemap Gallery, with its own basemaps                                                           | Basemap Gallery                                    |
+| Directions, with its services, units and barriers                                                | Directions                                         |
+| Add Data, Attribute Table, Coordinate, Draw, Legend, Select                                      | The equivalent widget, with default settings       |
 
 ### Themes
 
@@ -101,7 +107,7 @@ The new app keeps the layout and the colors of its theme:
 | Box                   | Colored box with the title and the buttons, in its corner                    |
 | Billboard, Pocket     | Buttons and search over the map                                              |
 
-Not converted yet: Distance and Direction, District Lookup, Geo Lookup, Grid Overlay, Related Table Charts, other less common widgets and custom ones. The report names each one and the widget that can replace it.
+Without a counterpart in Experience Builder: Grid Overlay, Gridded Reference Graphic, Emergency Response Guide, Threat Analysis, Visibility, Parcel Drafter, Report Feature and 3DFx. These and custom widgets are not converted, and the report names each one.
 
 Also different:
 
@@ -112,7 +118,7 @@ Also different:
 - Rules of Smart Editor, such as fields that depend on others, and presets have to be set again.
 - Phones get a layout of their own: the title, one bar with all the buttons, and the map. Dashboards show their cells in tabs below the map. Tablets use the large screen layout.
 - Filters by fixed dates have to be set again. Queries do not preselect a spatial filter or keep the symbols of their results. To query by the features of another layer, readers select them on the map first.
-- Apps with a 3D web scene are not supported.
+- Related charts need the pop-ups of their layer turned on in the web map, to select its features.
 
 ## Use it as a library
 

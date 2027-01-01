@@ -2,10 +2,10 @@ import type { MigrationReport } from '../src/report.ts';
 import { LEVEL_TITLES } from '../src/report.ts';
 import type { Conversion } from './convert.ts';
 import { create } from './dom.ts';
-import { drawPreview } from './preview.ts';
-import { readWebMap, type WebMapPicture } from './web-map.ts';
+import { drawPreview, type ScreenSize } from './preview.ts';
+import { readWebMap, type WebMap } from './web-map.ts';
 
-const webMaps = new WeakMap<object, Promise<WebMapPicture | undefined>>();
+const webMaps = new WeakMap<object, Promise<WebMap | undefined>>();
 
 function table(headers: string[], rows: string[][]): HTMLElement {
   const wrapper = create('div', '', 'table');
@@ -76,26 +76,71 @@ export function verdict(report: MigrationReport): string {
 const CAPTIONS: Record<string, string> = {
   loading: 'Drawing the map…',
   ready:
-    'Preview on a large screen. Numbers, charts and the contents of some panels are placeholders, and some map symbols can look different.',
-  missing:
-    'Preview on a large screen, without its map, which could not be drawn here. Numbers, charts and the contents of some panels are placeholders.',
+    'Preview with the data of the app. Some map symbols and charts can look different in Experience Builder.',
+  missing: 'Preview without the map, which could not be drawn here.',
 };
+
+/** Where the original app opens, when it is an item of a portal. */
+function originalOf({ source, config }: Conversion): string | undefined {
+  const [, portal, id] = /^(https?:\/\/.+)\/home\/item\.html\?id=(\w+)$/.exec(source) ?? [];
+  if (!portal) return /^https?:/.test(source) ? source : undefined;
+  const is3d = Object.values(config.dataSources).some(({ type }) => type === 'WEB_SCENE');
+  return `${portal}/apps/${is3d ? 'webappviewer3d' : 'webappviewer'}/index.html?id=${id}`;
+}
 
 export function showDetail(container: HTMLElement, conversion: Conversion): void {
   const { title, config, report, isPublic } = conversion;
   const webMap = webMaps.get(config) ?? (isPublic ? readWebMap(config) : Promise.resolve(undefined));
   webMaps.set(config, webMap);
-  const preview = drawPreview(config, title, webMap);
-  const caption = create('p', CAPTIONS.loading, 'hint');
-  new MutationObserver(() => {
-    caption.textContent = CAPTIONS[preview.dataset.map ?? 'missing'] ?? '';
-  }).observe(preview, { attributeFilter: ['data-map'] });
+  const caption = create('p', '', 'hint');
+  const stage = create('div');
+
+  const show = (size: ScreenSize): void => {
+    const preview = drawPreview(config, title, webMap, size);
+    const describe = (): void => {
+      const { map = 'missing', incomplete } = preview.dataset;
+      caption.textContent = `${CAPTIONS[map] ?? ''}${incomplete ? ' Some numbers or charts could not be read.' : ''}`;
+    };
+    new MutationObserver(describe).observe(preview, { attributeFilter: ['data-map', 'data-incomplete'] });
+    describe();
+    stage.replaceChildren(preview);
+  };
+
+  const tools = create('div', '', 'preview-bar');
+  const sizes = create('div');
+  sizes.role = 'group';
+  sizes.ariaLabel = 'Screen of the preview';
+  for (const [size, label] of [
+    ['LARGE', 'Large screen'],
+    ['SMALL', 'Phone'],
+  ] as const) {
+    const button = create('button', label, 'plain');
+    button.type = 'button';
+    button.ariaPressed = String(size === 'LARGE');
+    button.addEventListener('click', () => {
+      for (const other of sizes.children) other.ariaPressed = String(other === button);
+      show(size);
+    });
+    sizes.append(button);
+  }
+  tools.append(sizes);
+  const address = originalOf(conversion);
+  if (address) {
+    const link = create('a', 'Open the original app');
+    link.href = address;
+    link.target = '_blank';
+    link.rel = 'noopener';
+    tools.append(link);
+  }
+
   container.replaceChildren(
     create('h3', title),
     create('p', `${verdict(report)}.`),
-    preview,
+    tools,
+    stage,
     caption,
     ...reportParts(report),
   );
   container.hidden = false;
+  show('LARGE');
 }

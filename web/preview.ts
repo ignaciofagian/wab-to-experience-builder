@@ -2,11 +2,13 @@ import type { ExbConfig, Json } from '../src/types.ts';
 import { list, obj, text, texts } from '../src/json.ts';
 import { create } from './dom.ts';
 import { glyph } from './glyphs.ts';
-import type { WebMapPicture } from './web-map.ts';
+import { drawChart } from './chart.ts';
+import type { WebMap } from './web-map.ts';
 
-/** Window that the preview draws, in pixels. */
-const WIDTH = 1280;
-const HEIGHT = 720;
+/** Windows that the preview draws, in pixels. */
+const WINDOWS = { LARGE: [1280, 720], SMALL: [390, 760] } as const;
+
+export type ScreenSize = keyof typeof WINDOWS;
 
 const SIDES = ['left', 'right', 'top', 'bottom', 'width', 'height'] as const;
 const STYLES = ['color', 'fontSize', 'fontWeight', 'fontStyle', 'textAlign'] as const;
@@ -32,15 +34,39 @@ function placed(item: Json, element: HTMLElement): HTMLElement {
   return element;
 }
 
+const STATISTICS: Record<string, string> = {
+  SUM: 'sum',
+  AVERAGE: 'avg',
+  MAX: 'max',
+  MIN: 'min',
+  COUNT: 'count',
+};
+
+/** Works out a number such as `SUM({UNITS})`. */
+async function readNumber(webMap: WebMap | undefined, widget: Json, source: HTMLElement): Promise<string> {
+  const expression = obj(JSON.parse(decodeURIComponent(source.dataset.expression ?? '')));
+  const [, name = '', field = ''] = /^(\w+)\(\{([^{}]+)\}\)$/.exec(text(expression.name) ?? '') ?? [];
+  const statisticType = STATISTICS[name];
+  const ref = list(widget.useDataSources).find(({ dataSourceId }) => dataSourceId === source.dataset.dsid);
+  const reader = ref && webMap?.reader(ref);
+  if (!statisticType || !reader) throw new Error('This number cannot be read.');
+  const outStatistics = [{ statisticType, onStatisticField: field, outStatisticFieldName: 'result' }];
+  const [row = {}] = await reader.query({ outStatistics: JSON.stringify(outStatistics) });
+  const value = row.result ?? row.RESULT;
+  if (typeof value !== 'number') throw new Error('This number cannot be read.');
+  return value.toLocaleString(undefined, obj(expression.numberFormat));
+}
+
 /** Copies the text and its styles. The HTML of a widget is never added to the page. */
-function copyText(html: string): HTMLElement {
+function copyText(html: string, onNumber: (source: HTMLElement, target: HTMLElement) => void): HTMLElement {
   const copy = (source: Node, target: HTMLElement): void => {
     for (const node of source.childNodes) {
       if (node.nodeType === Node.TEXT_NODE) target.append(node.textContent ?? '');
       if (!(node instanceof HTMLElement) || ['SCRIPT', 'STYLE'].includes(node.tagName)) continue;
-      // Numbers are worked out when the app opens.
       if (node.tagName === 'EXP') {
-        target.append('0,000');
+        const value = create('span', '–');
+        target.append(value);
+        onNumber(node, value);
         continue;
       }
       const isBlock = /^(P|DIV|H\d|LI|UL|OL|BR)$/.test(node.tagName);
@@ -60,12 +86,15 @@ function copyText(html: string): HTMLElement {
 export function drawPreview(
   config: ExbConfig,
   title: string,
-  webMap: Promise<WebMapPicture | undefined>,
+  webMap: Promise<WebMap | undefined>,
+  size: ScreenSize = 'LARGE',
 ): HTMLElement {
+  const [width, height] = WINDOWS[size];
+  const sized = (values: unknown): string | undefined => text(obj(values)[size]) ?? text(obj(values).LARGE);
   const screen = create('div', '', 'preview-screen');
   const widgetOf = (id: unknown): Json => obj(config.widgets[text(id) ?? '']);
   const layoutOf = (reference: unknown): Json[] => {
-    const layout = obj(config.layouts[text(obj(reference).LARGE) ?? '']);
+    const layout = obj(config.layouts[sized(reference) ?? '']);
     const content = obj(layout.content);
     return (Array.isArray(layout.order) ? layout.order : []).map((key) => obj(content[String(key)]));
   };
@@ -90,7 +119,7 @@ export function drawPreview(
         if (!map) throw new Error('No web map');
         const image = create('img', '', 'preview-map-image');
         image.alt = '';
-        image.src = await map.draw(element.offsetWidth || WIDTH, element.offsetHeight || HEIGHT);
+        image.src = await map.draw(element.offsetWidth || width, element.offsetHeight || height);
         await image.decode();
         element.prepend(image);
         frame.dataset.map = 'ready';
@@ -98,6 +127,13 @@ export function drawPreview(
         frame.dataset.map = 'missing';
       }
     })();
+  };
+
+  /** Adds data that takes time. Without it, the preview says that something is missing. */
+  const fill = (job: () => Promise<void>): void => {
+    job().catch(() => {
+      frame.dataset.incomplete = 'true';
+    });
   };
 
   const drawLayers = (element: HTMLElement): void => {
@@ -112,7 +148,7 @@ export function drawPreview(
     const { behavior, appearance } = obj(widget.config);
     const card = obj(obj(appearance).card);
     const { bg, iconColor } = obj(obj(card.variant).default);
-    const size = Number(obj(card.avatar).buttonSize) || 32;
+    const side = Number(obj(card.avatar).buttonSize) || 32;
     element.classList.toggle('vertical', obj(behavior).vertical === true);
     element.classList.toggle('at-end', obj(behavior).alignment === 'end');
     const layouts = obj(widget.layouts);
@@ -120,7 +156,7 @@ export function drawPreview(
       const inner = widgetOf(widgetId);
       const button = create('span');
       button.title = text(inner.label) ?? '';
-      button.style.width = button.style.height = `${size}px`;
+      button.style.width = button.style.height = `${side}px`;
       button.style.backgroundColor = text(bg) ?? '';
       button.style.color = text(iconColor) ?? '';
       button.append(glyph(kindOf(inner)));
@@ -149,7 +185,13 @@ export function drawPreview(
         const style = obj(settings.style);
         element.classList.toggle('no-wrap', style.wrap === false);
         element.classList.toggle('at-top', style.verticalAlignment === 'top');
-        element.append(copyText(text(settings.text) ?? ''));
+        element.append(
+          copyText(text(settings.text) ?? '', (source, target) => {
+            fill(async () => {
+              target.textContent = await readNumber(await webMap, widget, source);
+            });
+          }),
+        );
         break;
       }
       case 'image': {
@@ -174,8 +216,12 @@ export function drawPreview(
         break;
       }
       case 'chart':
-        element.classList.toggle('gauge', settings.template === 'gauge');
-        for (let bar = 0; bar < 7; bar++) element.append(create('i'));
+        fill(async () => {
+          const [ref] = list(widget.useDataSources);
+          const reader = ref && (await webMap)?.reader(ref);
+          if (!reader) throw new Error('This chart cannot be read.');
+          await drawChart(element, obj(settings.webChart), reader);
+        });
         break;
       case 'legend':
       case 'map-layers':
@@ -202,10 +248,10 @@ export function drawPreview(
   };
 
   const bar = (part: Json, name: string): HTMLElement | undefined => {
-    const height = text(obj(part.height).LARGE);
-    if (!height) return undefined;
+    const barHeight = sized(part.height);
+    if (!barHeight) return undefined;
     const element = create('div', '', name);
-    element.style.height = height;
+    element.style.height = barHeight;
     element.style.backgroundColor = text(part.backgroundColor) ?? '';
     element.style.color = text(part.textColor) ?? '';
     element.append(...layoutOf(part.layout).map(draw));
@@ -236,7 +282,7 @@ export function drawPreview(
     return [panel];
   };
 
-  const frame = create('div', '', 'preview');
+  const frame = create('div', '', size === 'SMALL' ? 'preview phone' : 'preview');
   frame.role = 'img';
   frame.ariaLabel = `Preview of ${title}`;
   frame.dataset.map = 'loading';
@@ -247,13 +293,15 @@ export function drawPreview(
   body.append(...layoutOf(page?.layout).map(draw));
   const [top, bottom] = [bar(obj(header), 'preview-header'), bar(obj(footer), 'preview-footer')];
   screen.append(...(top ? [top] : []), body, ...(bottom ? [bottom] : []));
-  screen.append(...Object.entries(config.controllerPanels).flatMap(([id, place]) => openPanel(id, place)));
+  // On a phone they would cover the map.
+  if (size === 'LARGE')
+    screen.append(...Object.entries(config.controllerPanels).flatMap(([id, place]) => openPanel(id, place)));
 
-  screen.style.width = `${WIDTH}px`;
-  screen.style.height = `${HEIGHT}px`;
-  frame.style.aspectRatio = `${WIDTH} / ${HEIGHT}`;
+  screen.style.width = `${width}px`;
+  screen.style.height = `${height}px`;
+  frame.style.aspectRatio = `${width} / ${height}`;
   new ResizeObserver(() => {
-    screen.style.transform = `scale(${frame.clientWidth / WIDTH})`;
+    screen.style.transform = `scale(${frame.clientWidth / width})`;
   }).observe(frame);
   frame.append(screen);
   return frame;

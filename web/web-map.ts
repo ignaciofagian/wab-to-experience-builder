@@ -8,11 +8,22 @@ const EARTH_RADIUS = 6_378_137;
 /** Layers that do not answer are left out one by one, up to this many. */
 const MAX_RETRIES = 2;
 
-export interface WebMapPicture {
+export type Row = Record<string, string | number | null>;
+
+/** A layer as the widgets of the app read it, with the filters of the map and of the widget. */
+export interface LayerReader {
+  query: (params: Record<string, string | undefined>) => Promise<Row[]>;
+  /** Name of a field, and of its coded values, for the reader. */
+  labelsOf: (field: string) => Promise<{ name: string; values: Map<string, string> }>;
+}
+
+export interface WebMap {
   /** Titles of its layers, the top one first. */
   layers: string[];
   /** Address of an image of the map with its layers. */
   draw: (width: number, height: number) => Promise<string>;
+  /** Layer of a data source of a widget, if it can be queried. */
+  reader: (ref: Json) => LayerReader | undefined;
 }
 
 /** Extent of an item, in degrees, as the meters of the basemaps. */
@@ -32,7 +43,7 @@ function toMercator(corners: unknown): Json | undefined {
 export async function readWebMap(
   config: ExbConfig,
   fetchImpl: typeof fetch = (input, init) => fetch(input, init),
-): Promise<WebMapPicture | undefined> {
+): Promise<WebMap | undefined> {
   const widget = Object.values(config.widgets).find(({ uri }) => uri.endsWith('/arcgis-map/'));
   const sourceId = text(list(widget?.useDataSources)[0]?.dataSourceId) ?? '';
   const source = obj(config.dataSources[sourceId]);
@@ -44,6 +55,64 @@ export async function readWebMap(
   const map = secureAddresses(await client.getJson<Json>(`${item}/data`));
   const layers = list(map.operationalLayers);
   const basemap = list(obj(map.baseMap).baseMapLayers);
+
+  /** Address and filter of a data source: `map-layer`, or `map-layer-1` inside a map service. */
+  const layerOf = (id: string): { url: string; where?: string | undefined } | undefined => {
+    const own = text(obj(config.dataSources[id]).url);
+    if (own) return { url: own };
+    for (const layer of layers) {
+      const path = `${sourceId}-${String(layer.id)}`;
+      const url = text(layer.url)?.replace(/\/$/, '');
+      if (!url || (id !== path && !id.startsWith(`${path}-`))) continue;
+      const rest = id.slice(path.length + 1);
+      if (rest && !/^\d+$/.test(rest)) continue;
+      const definition = rest
+        ? list(layer.layers).find((part) => String(part.id) === rest)?.layerDefinition
+        : layer.layerDefinition;
+      const where = text(obj(definition).definitionExpression);
+      return { url: rest ? `${url}/${rest}` : url, where };
+    }
+    return undefined;
+  };
+  const nodeOf = (id: string, nodes: Json = config.dataSources): Json | undefined => {
+    for (const [key, value] of Object.entries(nodes)) {
+      if (key === id) return obj(value);
+      if (id.startsWith(`${key}-`)) {
+        const found = nodeOf(id.slice(key.length + 1), obj(obj(value).childDataSourceJsons));
+        if (found) return found;
+      }
+    }
+    return undefined;
+  };
+
+  const reader = (ref: Json): LayerReader | undefined => {
+    const id = text(ref.mainDataSourceId) ?? text(ref.dataSourceId) ?? '';
+    const layer = layerOf(id);
+    if (!layer) return undefined;
+    const view = text(ref.dataViewId);
+    const filter = view ? text(obj(obj(obj(nodeOf(id)?.dataViews)[view]).where).sql) : undefined;
+    if (view && !filter) return undefined;
+    const where = [layer.where, filter].filter(Boolean).map((part) => `(${part})`);
+    return {
+      query: async (params) => {
+        const answer = await client.getJson<Json>(`${layer.url}/query`, {
+          where: where.join(' AND ') || '1=1',
+          returnGeometry: false,
+          ...params,
+        });
+        return list(answer.features).map(({ attributes }) => obj(attributes) as Row);
+      },
+      labelsOf: async (field) => {
+        const { fields } = await client.getJson<Json>(layer.url);
+        const info = obj(list(fields).find(({ name }) => name === field));
+        const codes = list(obj(info.domain).codedValues);
+        return {
+          name: text(info.alias) ?? field,
+          values: new Map(codes.map(({ code, name }) => [String(code), String(name)])),
+        };
+      },
+    };
+  };
 
   const printService = async (): Promise<string | undefined> => {
     if (hostMatches(new URL(portal).hostname, '*.arcgis.com')) return PUBLIC_PRINT_SERVICE;
@@ -57,7 +126,7 @@ export async function readWebMap(
     return initial.spatialReference ? initial : toMercator((await client.getJson<Json>(item)).extent);
   };
 
-  let drawn: Promise<string> | undefined;
+  const drawn = new Map<string, Promise<string>>();
   const print = async (width: number, height: number): Promise<string> => {
     const [service, area] = await Promise.all([printService(), extent()]);
     if (!service || !area) throw new Error('The map cannot be drawn.');
@@ -96,6 +165,12 @@ export async function readWebMap(
   };
   return {
     layers: layers.map(({ title, id }) => text(title) ?? text(id) ?? '').reverse(),
-    draw: (width, height) => (drawn ??= print(width, height)),
+    reader,
+    draw: (width, height) => {
+      const size = `${width} ${height}`;
+      const image = drawn.get(size) ?? print(width, height);
+      drawn.set(size, image);
+      return image;
+    },
   };
 }

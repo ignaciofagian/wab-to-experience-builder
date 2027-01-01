@@ -8,7 +8,18 @@
       content="Convert ArcGIS Web AppBuilder apps to ArcGIS Experience Builder in your browser. Free and open source."
     />
     <meta name="referrer" content="no-referrer" />
-    <link rel="icon" href="data:," />
+    <link rel="icon" href="./icon.svg" type="image/svg+xml" />
+    <link rel="canonical" href="https://ignaciofagian.github.io/wab-to-experience-builder/" />
+    <meta property="og:type" content="website" />
+    <meta property="og:url" content="https://ignaciofagian.github.io/wab-to-experience-builder/" />
+    <meta property="og:title" content="Move your Web AppBuilder apps to Experience Builder" />
+    <meta property="og:description" content="Free and open source converter that works in your browser." />
+    <meta
+      property="og:image"
+      content="https://ignaciofagian.github.io/wab-to-experience-builder/social.png"
+    />
+    <meta property="og:image:alt" content="A dashboard before and after the conversion" />
+    <meta name="twitter:card" content="summary_large_image" />
     <title>Web AppBuilder to Experience Builder</title>
     <link rel="stylesheet" href="./style.css" />
     <script type="module" src="./main.ts"></script>
@@ -153,28 +164,18 @@
 
       <section>
         <h2>Map apps keep their look</h2>
-        <div class="pair">
-          <figure>
-            <img
-              src="./images/map-before.webp"
-              width="1440"
-              height="900"
-              loading="lazy"
-              alt="Earthquake map in Web AppBuilder, with a blue header, tools over the map and an open panel"
-            />
-            <figcaption>Web AppBuilder</figcaption>
-          </figure>
-          <figure>
-            <img
-              src="./images/map-after.webp"
-              width="1440"
-              height="900"
-              loading="lazy"
-              alt="The same map in Experience Builder, with the same header, tools and panel"
-            />
-            <figcaption>Experience Builder</figcaption>
-          </figure>
-        </div>
+        <picture class="recording">
+          <source media="(prefers-reduced-motion: reduce)" srcset="./images/map-still.webp" />
+          <source media="(max-width: 700px)" srcset="./images/map-clicks-phone.webp" />
+          <img
+            src="./images/map-clicks.webp"
+            width="1616"
+            height="497"
+            loading="lazy"
+            alt="Earthquake map in Web AppBuilder and in Experience Builder, side by side. The same clicks open the legend, the layers and the basemaps in both."
+          />
+        </picture>
+        <div class="recording-names"><span>Web AppBuilder</span><span>Experience Builder</span></div>
         <p class="hint">
           Earthquake map of the Esri Disaster Response Program. The header, the colors and the place of each
           tool are kept. The map may start one zoom level further out.

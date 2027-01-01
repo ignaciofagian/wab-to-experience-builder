@@ -76,6 +76,29 @@ describe('the map of the preview', () => {
     expect(prints.map(({ address }) => address)).toEqual(['https://host.org/print/execute']);
   });
 
+  it('reads the numbers with the filters of the map and of the widget', async () => {
+    const config = app('https://www.arcgis.com');
+    Object.assign(config.dataSources.d ?? {}, {
+      childDataSourceJsons: { roads: { dataViews: { v: { where: { sql: "KIND = 'Main'" } } } } },
+    });
+    const layerDefinition = { definitionExpression: 'OPEN = 1' };
+    const asked: URL[] = [];
+    const fetchImpl = ((input: URL | string) => {
+      const url = new URL(String(input));
+      if (url.pathname.endsWith('/query')) asked.push(url);
+      const map = { operationalLayers: [{ id: 'roads', url: ROADS, layerDefinition }] };
+      return Promise.resolve(
+        Response.json(url.pathname.endsWith('/query') ? { features: [{ attributes: { n: 7 } }] } : map),
+      );
+    }) as typeof fetch;
+    const map = await readWebMap(config, fetchImpl);
+    const ref = { dataSourceId: 'd-roads-v', mainDataSourceId: 'd-roads', dataViewId: 'v' };
+    expect(await map?.reader(ref)?.query({})).toEqual([{ n: 7 }]);
+    expect(asked[0]?.searchParams.get('where')).toBe("(OPEN = 1) AND (KIND = 'Main')");
+    expect(map?.reader({ ...ref, dataViewId: 'unknown' })).toBeUndefined();
+    expect(map?.reader({ dataSourceId: 'd-other' })).toBeUndefined();
+  });
+
   it('has no map for 3D scenes', async () => {
     expect(await readWebMap(app('https://www.arcgis.com', 'WEB_SCENE'), portal().fetchImpl)).toBeUndefined();
   });

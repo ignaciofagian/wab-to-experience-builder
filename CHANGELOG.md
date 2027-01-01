@@ -25,7 +25,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - Tabs for the widgets that shared a cell of the Dashboard theme.
 - A page that guides the migration in three steps: choose the apps, from a link or a user name, review a drawing of each one, and download them together.
 - An online version of the page, with an example to try.
-- A preview of each new app with a picture of its map, its logo, texts and layers.
+- A preview of each new app, on a large screen or a phone, with its map, logo, texts, numbers and charts.
 - A log of each migration, `migration-log.txt`, and the list of migrated widgets in the report.
 - `wab2exb` command-line interface, which converts several apps and lists those of a user, and a TypeScript API.
 

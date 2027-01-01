@@ -147,15 +147,18 @@ figcaption {
   margin-top: 2px;
 }
 
-.pair {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 24px;
+.recording img {
+  display: block;
+  width: 100%;
+  height: auto;
+  border-radius: 6px;
 }
 
-.pair figcaption {
-  color: inherit;
-  font-size: 1rem;
+.recording-names {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 16px;
+  margin-top: 10px;
   font-weight: 600;
 }
 
@@ -503,9 +506,33 @@ footer {
   background: #ffffff;
 }
 
-#detail > .preview,
+#detail > div,
 #detail > .part {
   max-width: 1080px;
+}
+
+.preview.phone {
+  width: min(100%, 340px);
+  margin: 0 auto;
+}
+
+.preview-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0 24px;
+}
+
+.preview-bar button {
+  padding: 0 24px 0 0;
+  color: var(--muted);
+  font-weight: 400;
+}
+
+.preview-bar [aria-pressed='true'] {
+  color: inherit;
+  font-weight: 600;
 }
 
 .preview-screen {
@@ -637,8 +664,9 @@ footer {
 .preview-navigator {
   display: flex;
   align-items: center;
-  justify-content: center;
-  gap: 32px;
+  justify-content: safe center;
+  gap: 24px;
+  white-space: nowrap;
 }
 
 .preview-controller {
@@ -665,39 +693,17 @@ footer {
 
 .preview-chart {
   display: flex;
-  align-items: flex-end;
-  gap: 12px;
-  padding: 12px 20px;
+  flex-direction: column;
+  align-items: center;
+  padding: 8px 12px;
 }
 
-.preview-chart i {
+.preview-chart svg {
   flex: 1;
-  height: 55%;
-  background: #7f8b92;
-  opacity: 0.6;
-}
-
-.preview-chart i:nth-child(3n) {
-  height: 80%;
-}
-
-.preview-chart i:nth-child(3n + 1) {
-  height: 65%;
-}
-
-.preview-chart.gauge i {
-  display: none;
-}
-
-.preview-chart.gauge::before {
-  width: min(100%, 140px);
-  margin: auto;
-  border: 12px solid #7f8b92;
-  border-bottom: 0;
-  border-radius: 140px 140px 0 0;
-  aspect-ratio: 2;
-  opacity: 0.6;
-  content: '';
+  width: 100%;
+  min-height: 0;
+  font-size: 12px;
+  stroke: none;
 }
 
 .preview-open {
@@ -728,6 +734,13 @@ footer {
   }
 }
 
+/* The recording is one app above the other, and has the names inside. */
+@media (max-width: 700px) and (prefers-reduced-motion: no-preference) {
+  .recording-names {
+    display: none;
+  }
+}
+
 @media (max-width: 560px) {
   .top,
   main,
@@ -738,10 +751,6 @@ footer {
 
   main > section {
     padding: 28px 0;
-  }
-
-  .pair {
-    grid-template-columns: minmax(0, 1fr);
   }
 
   .row {

@@ -1,5 +1,5 @@
 import type { Json } from '../types.ts';
-import { list, obj, text, useMap, type WidgetContext, type WidgetConverter } from './helpers.ts';
+import { list, obj, text, useMap, type WidgetContext, type WidgetConverter } from '../convert/helpers.ts';
 
 /** Images, tiles and vector tiles of a server: the only addresses a basemap can be made of. */
 const SERVICE = /\/(MapServer|ImageServer|VectorTileServer)$/i;

@@ -1,6 +1,6 @@
 /** The parts of Web AppBuilder, web map and Experience Builder documents this tool reads or writes. */
 
-import type { GridNode } from './convert/arrangement.ts';
+import type { GridNode } from './layout/arrangement.ts';
 
 export type Json = Record<string, unknown>;
 

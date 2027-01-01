@@ -1,10 +1,11 @@
 import type { DataSourceRef, Json } from '../types.ts';
-import { MAP_WIDGET_ID, type AppBuilder } from './app-builder.ts';
-import { place } from './arrangement.ts';
+import { MAP_WIDGET_ID, type AppBuilder } from '../convert/app-builder.ts';
+import { place } from '../layout/arrangement.ts';
 import { addChart } from './charts.ts';
-import { findLayer, hexColor, tabbed, type Layer } from './data-widgets.ts';
-import { list, obj, plainText, text, type WidgetConverter } from './helpers.ts';
-import { convertSetup, titleField, type Setup } from './near-me.ts';
+import { findLayer, hexColor, tabbed, type Layer } from './shared.ts';
+import { list, obj, plainText, text, type WidgetConverter } from '../convert/helpers.ts';
+import { titleField, type Setup } from './near-me-setups.ts';
+import { convertSetup } from './near-me.ts';
 
 /** Widgets that show what is related to a feature: selecting the feature selects its related records. */
 

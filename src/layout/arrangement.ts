@@ -1,5 +1,5 @@
 import type { ExbConfig, Json, LayoutItem, WabPosition } from '../types.ts';
-import type { AppBuilder } from './app-builder.ts';
+import type { AppBuilder } from '../convert/app-builder.ts';
 
 /** Places widgets where Web AppBuilder had them. */
 

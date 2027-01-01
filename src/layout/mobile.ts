@@ -1,5 +1,5 @@
 import type { ExbConfig, LayoutItem } from '../types.ts';
-import { MAP_WIDGET_ID, type AppBuilder } from './app-builder.ts';
+import { MAP_WIDGET_ID, type AppBuilder } from '../convert/app-builder.ts';
 import {
   addController,
   addTabs,
@@ -9,7 +9,7 @@ import {
   place,
   type ControllerOptions,
 } from './arrangement.ts';
-import { addText, escapeHtml } from './helpers.ts';
+import { addText, escapeHtml } from '../convert/helpers.ts';
 
 /**
  * The layout for phones, the same for every theme: title, one bar with all the

@@ -1,5 +1,5 @@
 import type { Json } from '../types.ts';
-import { list, obj, plainText, text, useMap, type WidgetConverter } from './helpers.ts';
+import { list, obj, plainText, text, useMap, type WidgetConverter } from '../convert/helpers.ts';
 
 /** Tools of the Analysis widget with the same name in both products. */
 const TOOLS = new Set([

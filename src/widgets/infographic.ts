@@ -1,10 +1,10 @@
 import type { DataSourceRef, Json, LayoutItem } from '../types.ts';
 import { cleanGrid } from '../clean.ts';
-import type { LayerInfo } from './app-builder.ts';
-import { background, gridCells, type GridNode } from './arrangement.ts';
+import type { LayerInfo } from '../convert/app-builder.ts';
+import { background, gridCells, type GridNode } from '../layout/arrangement.ts';
 import { addChart, addGauge, type ChartMode } from './charts.ts';
-import { bindText } from './data-widgets.ts';
-import { convertExpression, type WabExpression } from './expression.ts';
+import { bindText } from './shared.ts';
+import { convertExpression, type WabExpression } from '../convert/expression.ts';
 import {
   addHtml,
   addImage,
@@ -16,8 +16,8 @@ import {
   texts,
   type WidgetContext,
   type WidgetConverter,
-} from './helpers.ts';
-import { statisticHtml, type NumberFormat } from './statistics.ts';
+} from '../convert/helpers.ts';
+import { statisticHtml, type NumberFormat } from '../convert/statistics.ts';
 
 interface Source {
   ref: DataSourceRef;

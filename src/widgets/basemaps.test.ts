@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import type { ArcGisClient } from './arcgis/client.ts';
-import { migrate } from './migrate.ts';
-import type { ExbWidget, Json } from './types.ts';
+import type { ArcGisClient } from '../arcgis/client.ts';
+import { migrate } from '../migrate.ts';
+import type { ExbWidget, Json } from '../types.ts';
 
 const SERVICES = 'https://example.com/arcgis/rest/services';
 const ROADS = `${SERVICES}/Roads/FeatureServer/0`;

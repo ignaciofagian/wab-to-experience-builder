@@ -3,7 +3,7 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <meta name="description" content="Convert an ArcGIS Web AppBuilder app to ArcGIS Experience Builder." />
+    <meta name="description" content="Convert ArcGIS Web AppBuilder apps to ArcGIS Experience Builder." />
     <meta name="referrer" content="no-referrer" />
     <link rel="icon" href="data:," />
     <title>Web AppBuilder to Experience Builder</title>
@@ -12,71 +12,115 @@
   </head>
   <body>
     <main>
-      <h1>Web AppBuilder to Experience Builder</h1>
+      <h1>Move your Web AppBuilder apps to Experience Builder</h1>
       <p class="lead">
-        Paste the link of your app and get its Experience Builder version, with a report of what is left to
-        do.
+        You get a first version of each app, with its map, widgets, colors and settings, and a list of what is
+        left to do. Your original apps are not changed.
       </p>
 
-      <form id="form">
-        <label for="app">Link or item id of the app</label>
-        <div class="row">
-          <input
-            id="app"
-            required
-            autocomplete="off"
-            spellcheck="false"
-            placeholder="https://www.arcgis.com/apps/webappviewer/index.html?id=…"
-          />
-          <button id="convert" class="primary">Convert</button>
-        </div>
-        <details>
-          <summary>The app is not public, or it is in ArcGIS Enterprise</summary>
-          <label for="portal">Portal, when you paste only an item id</label>
-          <input id="portal" type="url" autocomplete="off" placeholder="https://www.arcgis.com" />
-          <label for="token">ArcGIS token</label>
-          <input id="token" type="password" autocomplete="off" aria-describedby="token-help" />
-          <p id="token-help" class="hint">
-            Sent only to the servers of the portal of the app. It is not saved or written to the files.
-          </p>
-        </details>
-      </form>
+      <ol class="steps">
+        <li id="step-choose">
+          <h2>Choose your apps</h2>
+          <form id="form">
+            <label for="app">Link of an app, or your ArcGIS user name</label>
+            <div class="row">
+              <input id="app" required autocomplete="off" autocapitalize="off" spellcheck="false" />
+              <button id="start" class="primary">Convert app</button>
+            </div>
+            <p class="hint">
+              With a user name you see all the apps of that user and choose which to convert.
+            </p>
+            <details>
+              <summary>Where do I find the link?</summary>
+              <ul>
+                <li>Open the app and copy the address from the browser. It contains <code>?id=</code></li>
+                <li>
+                  Or go to Content in ArcGIS Online or your portal, open the page of the app and copy its
+                  address.
+                </li>
+              </ul>
+            </details>
+            <details id="access">
+              <summary>My apps are private, or in ArcGIS Enterprise</summary>
+              <label for="portal">Address of your portal</label>
+              <input
+                id="portal"
+                type="url"
+                autocomplete="off"
+                placeholder="https://www.arcgis.com"
+                aria-describedby="portal-help"
+              />
+              <p id="portal-help" class="hint">
+                Needed for the user names and item ids of ArcGIS Enterprise. A full link already has it.
+              </p>
+              <label for="token">ArcGIS token</label>
+              <input id="token" type="password" autocomplete="off" aria-describedby="token-help" />
+              <p id="token-help" class="hint">
+                Needed for apps that are not shared with everyone. Your portal creates one at
+                <code>/sharing/rest/generateToken</code>. It is sent only to the servers of your portal, and
+                it is not saved or written to the files.
+              </p>
+            </details>
+          </form>
+          <form id="apps" hidden>
+            <div class="list-title">
+              <h3 id="apps-title"></h3>
+              <button type="button" id="select-all" class="plain">Select all</button>
+            </div>
+            <ul id="app-list" class="app-list"></ul>
+            <button id="convert-selected" class="primary"></button>
+          </form>
+          <p id="status" role="status"></p>
+          <!-- It changes too often to be read aloud. -->
+          <p id="progress" class="hint" aria-hidden="true"></p>
+        </li>
 
-      <p id="status" role="status"></p>
+        <li id="step-review" class="waiting">
+          <h2>Review the result</h2>
+          <p class="waiting-text">A drawing of the new app and the list of what changed.</p>
+          <div id="review" hidden>
+            <ul id="results" class="results" hidden></ul>
+            <article id="detail" hidden></article>
+          </div>
+        </li>
 
-      <section id="result" hidden>
-        <h2 id="title"></h2>
-        <ul id="counts" class="counts"></ul>
-        <div class="row downloads">
-          <button id="save-config" class="primary">Download config.json</button>
-          <button id="save-report">Download report</button>
-        </div>
-        <details>
-          <summary>How to open it in Experience Builder</summary>
-          <ol>
-            <li>Create a blank app in Experience Builder Developer Edition 1.22 or later, and close it.</li>
-            <li>Find its folder, <code>server/public/apps/&lt;number&gt;/</code>.</li>
-            <li>
-              Replace <code>resources/config/config.json</code> in that folder with the file you downloaded.
-            </li>
-            <li>Open the app again, review it and save it.</li>
-          </ol>
-        </details>
-        <div id="report"></div>
-      </section>
+        <li id="step-open" class="waiting">
+          <h2>Open it in Experience Builder</h2>
+          <p class="waiting-text">Download the files and copy them to Experience Builder.</p>
+          <div id="open" hidden>
+            <button id="download" class="primary"></button>
+            <p class="hint">
+              A ZIP file with one folder for each app: its configuration, its report and its log.
+            </p>
+            <p>You need Experience Builder Developer Edition 1.22 or later.</p>
+            <ol class="instructions">
+              <li>Create a blank app in Experience Builder and close it.</li>
+              <li>Find its folder, <code>server/public/apps/&lt;number&gt;/</code></li>
+              <li>
+                Replace <code>resources/config/config.json</code> in that folder with the
+                <code>config.json</code> you downloaded.
+              </li>
+              <li>Open the app again, review it and save it.</li>
+            </ol>
+            <p class="note">
+              These steps have not been tested yet: converted apps have only been opened in the viewer of
+              Experience Builder. Keep your original app until you have reviewed the new one. There is no
+              tested way to load this file into ArcGIS Online. To publish the app, download it from the
+              Developer Edition and host it on your web server.
+            </p>
+          </div>
+        </li>
+      </ol>
 
-      <section id="log-section" hidden>
-        <div class="log-title">
-          <h2>Log</h2>
-          <button id="save-log">Download log</button>
-        </div>
+      <details id="log-section" hidden>
+        <summary>Log of the migration</summary>
         <!-- Focusable so that it can be scrolled with the keyboard. -->
         <ol id="log" class="log" tabindex="0" aria-label="Log"></ol>
-      </section>
+      </details>
     </main>
     <footer>
       <p>
-        The conversion runs in your browser: the app goes from its portal to this page and nowhere else.
+        Everything happens in your browser: apps go from their portal to this page and nowhere else.
         <a href="https://github.com/ignaciofagian/wab-to-experience-builder">Source code</a>. Not affiliated
         with Esri.
       </p>

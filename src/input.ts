@@ -25,7 +25,7 @@ export interface ResolvedInput {
 }
 
 /** Address of a portal: complete, and secure for ArcGIS Online, which browsers cannot read otherwise. */
-function portalAddress(value: string): string {
+export function portalAddress(value: string): string {
   const url = value.trim().replace(/\/+$/, '');
   if (!/^https?:/i.test(url)) return `https://${url.replace(/^\/+/, '')}`;
   return url.replace(/^http:(?=\/\/([\w-]+\.)*arcgis\.com(\/|$))/i, 'https:');

@@ -1,161 +1,215 @@
+import { isUserName, type AppListing } from '../src/catalog.ts';
 import { MigrationLog, type LogEntry } from '../src/log.ts';
-import { LEVEL_TITLES, reportToMarkdown, slugify, type MigrationReport } from '../src/report.ts';
-import { convertLink, explainError, type Conversion } from './convert.ts';
+import { slugify } from '../src/report.ts';
+import { convertLink, explainError, filesOf, listApps, type Access, type Conversion } from './convert.ts';
+import { byId, create, save } from './dom.ts';
+import { showDetail, verdict } from './review.ts';
+import { zip } from './zip.ts';
 
-function byId<T extends HTMLElement>(id: string): T {
-  const element = document.getElementById(id);
-  if (!element) throw new Error(`Missing element: ${id}`);
-  return element as T;
-}
-
-/** Text comes from the apps of other people, so it is never written as HTML. */
-function create<K extends keyof HTMLElementTagNameMap>(
-  tag: K,
-  text = '',
-  className = '',
-): HTMLElementTagNameMap[K] {
-  const element = document.createElement(tag);
-  element.textContent = text;
-  if (className) element.className = className;
-  return element;
-}
-
-const form = byId<HTMLFormElement>('form');
 const appInput = byId<HTMLInputElement>('app');
-const convertButton = byId<HTMLButtonElement>('convert');
-const status = byId('status');
+const startButton = byId<HTMLButtonElement>('start');
+const convertSelected = byId<HTMLButtonElement>('convert-selected');
+const appList = byId('app-list');
 const logList = byId('log');
+const results = byId('results');
+const detail = byId('detail');
 
-let log = new MigrationLog();
-let conversion: Conversion | undefined;
+let conversions: Conversion[] = [];
 
 function say(message: string, isError = false): void {
+  const status = byId('status');
   status.textContent = message;
   status.classList.toggle('error', isError);
 }
 
 function showEntry({ time, level, message }: LogEntry): void {
   const item = create('li', '', level);
+  byId('progress').textContent = message;
   item.append(create('time', time.toLocaleTimeString()), ` ${message}`);
   const atEnd = logList.scrollTop + logList.clientHeight >= logList.scrollHeight - 8;
   logList.append(item);
   if (atEnd) logList.scrollTop = logList.scrollHeight;
 }
 
-function table(headers: string[], rows: string[][]): HTMLElement {
-  const wrapper = create('div', '', 'table');
-  const element = create('table');
-  const head = element.createTHead().insertRow();
-  for (const header of headers) {
-    const cell = create('th', header);
-    cell.scope = 'col';
-    head.append(cell);
+const access = (): Access => ({
+  portal: byId<HTMLInputElement>('portal').value.trim(),
+  token: byId<HTMLInputElement>('token').value.trim(),
+});
+
+const plural = (count: number): string => `${count} app${count === 1 ? '' : 's'}`;
+
+/** Runs one job at a time: the forms wait until it ends. */
+async function busy(job: () => Promise<void>): Promise<void> {
+  const controls = [
+    ...document.querySelectorAll<HTMLButtonElement | HTMLInputElement>('form button, form input'),
+  ];
+  for (const control of controls) control.disabled = true;
+  try {
+    await job();
+  } catch (error) {
+    say(explainError(error), true);
+  } finally {
+    for (const control of controls) control.disabled = false;
+    byId('progress').textContent = '';
+    updateSelection();
   }
-  const body = element.createTBody();
-  for (const row of rows) {
-    const line = body.insertRow();
-    for (const text of row) line.insertCell().textContent = text;
-  }
-  wrapper.append(element);
-  return wrapper;
 }
 
-function showReport(report: MigrationReport): void {
-  const counts: Array<[number, string, string]> = [
-    [report.converted.length, 'migrated', 'done'],
-    [report.count('warning'), 'with differences', 'warning'],
-    [report.count('unsupported'), 'not migrated', 'unsupported'],
-  ];
-  byId('counts').replaceChildren(
-    ...counts.map(([count, label, className]) => {
+/** Steps 2 and 3 show their content once there is something in them. */
+function unlock(isReady: boolean): void {
+  for (const [step, content] of [
+    ['step-review', 'review'],
+    ['step-open', 'open'],
+  ] as const) {
+    byId(step).classList.toggle('waiting', !isReady);
+    byId(content).hidden = !isReady;
+  }
+}
+
+function reset(): void {
+  conversions = [];
+  unlock(false);
+  results.replaceChildren();
+  detail.hidden = true;
+  logList.replaceChildren();
+  byId('log-section').hidden = false;
+}
+
+function select(button: HTMLElement, conversion: Conversion): void {
+  for (const other of results.querySelectorAll('button')) other.removeAttribute('aria-current');
+  button.setAttribute('aria-current', 'true');
+  showDetail(detail, conversion);
+}
+
+/** Converts the apps in turn, so as not to overload their portal; one that fails does not stop the others. */
+async function convertAll(apps: ReadonlyArray<{ link: string; title?: string }>): Promise<void> {
+  reset();
+  const isSeveral = apps.length > 1;
+  results.hidden = !isSeveral;
+  let failed = 0;
+  for (const [index, { link, title = '' }] of apps.entries()) {
+    say(isSeveral ? `Converting ${index + 1} of ${apps.length}: ${title}` : 'Converting…');
+    const log = new MigrationLog(showEntry);
+    const row = create('li');
+    try {
+      const converted = await convertLink(link, access(), log);
+      // Apps keep the name they had in the list, as some have no title of their own.
+      const conversion = title ? { ...converted, title } : converted;
+      conversions.push(conversion);
+      const button = create('button', '', 'result');
+      button.append(create('strong', conversion.title), create('span', verdict(conversion.report)));
+      button.addEventListener('click', () => select(button, conversion));
+      row.append(button);
+      if (conversions.length === 1) select(button, conversion);
+      unlock(true);
+    } catch (error) {
+      log.add('error', error instanceof Error ? error.message : String(error));
+      if (!isSeveral) throw error;
+      failed++;
+      const message = create('p', '', 'result');
+      message.append(create('strong', title), create('span', explainError(error), 'unsupported'));
+      row.append(message);
+      byId('step-review').classList.remove('waiting');
+      byId('review').hidden = false;
+    }
+    results.append(row);
+  }
+  byId('download').textContent = `Download ${plural(conversions.length)}`;
+  const done = `${plural(conversions.length)} converted.`;
+  if (failed > 0)
+    say(`${done} ${plural(failed)} could not be converted: see why below.`, conversions.length === 0);
+  else say(`${done} Your original ${isSeveral ? 'apps were' : 'app was'} not changed.`);
+  byId('step-review').scrollIntoView({
+    behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth',
+  });
+}
+
+const checkboxes = (): HTMLInputElement[] => [...appList.querySelectorAll('input')];
+
+function updateSelection(): void {
+  const boxes = checkboxes();
+  const count = boxes.filter(({ checked }) => checked).length;
+  convertSelected.textContent = count > 0 ? `Convert ${plural(count)}` : 'Select the apps to convert';
+  convertSelected.disabled = count === 0;
+  byId('select-all').textContent = count === boxes.length ? 'Clear selection' : 'Select all';
+}
+
+function showApps(userName: string, apps: readonly AppListing[], total: number): void {
+  byId('apps').hidden = apps.length === 0;
+  if (apps.length === 0) {
+    const hint = access().token ? '' : ' Apps that are not shared with everyone need a token.';
+    say(`${userName} has no Web AppBuilder apps here. Check the name and the portal.${hint}`, true);
+    if (hint) byId<HTMLDetailsElement>('access').open = true;
+    return;
+  }
+  byId('apps-title').textContent =
+    total > apps.length
+      ? `Latest ${apps.length} of the ${total} apps of ${userName}`
+      : `${plural(apps.length)} of ${userName}`;
+  appList.replaceChildren(
+    ...apps.map(({ id, title, modified, isPublic }) => {
       const item = create('li');
-      item.append(create('strong', String(count), count > 0 ? className : ''), ` ${label}`);
+      const label = create('label');
+      const box = create('input');
+      box.type = 'checkbox';
+      box.value = id;
+      box.dataset.title = title;
+      const facts = [
+        modified ? `Changed on ${modified.toLocaleDateString()}` : '',
+        isPublic ? '' : 'not public',
+      ].filter(Boolean);
+      label.append(box, create('span', title), create('small', facts.join(', ')));
+      item.append(label);
       return item;
     }),
   );
-
-  const container = byId('report');
-  container.replaceChildren();
-  for (const level of ['unsupported', 'warning', 'info'] as const) {
-    const issues = report.issues.filter((issue) => issue.level === level);
-    if (issues.length === 0) continue;
-    container.append(
-      create('h3', LEVEL_TITLES[level]),
-      table(
-        ['Subject', 'Details'],
-        issues.map(({ subject, message }) => [subject, message]),
-      ),
-    );
-  }
-  if (report.converted.length > 0)
-    container.append(
-      create('h3', 'Migrated'),
-      table(
-        ['Widget', 'Original', 'Now'],
-        report.converted.map(({ label, name, result }) => [label, name, result]),
-      ),
-    );
+  updateSelection();
+  say('');
 }
 
-function save(name: string, content: string, type: string): void {
-  const link = create('a');
-  link.href = URL.createObjectURL(new Blob([content], { type }));
-  link.download = name;
-  link.click();
-  setTimeout(() => URL.revokeObjectURL(link.href), 10_000);
+/** An item id has no spaces or dots either, but it is always 32 letters and numbers. */
+const asksForList = (): boolean => isUserName(appInput.value);
+
+function updateStart(): void {
+  startButton.textContent = asksForList() ? 'Find apps' : 'Convert app';
 }
 
-async function convert(): Promise<void> {
-  conversion = undefined;
-  byId('result').hidden = true;
-  byId('log-section').hidden = false;
-  logList.replaceChildren();
-  log = new MigrationLog(showEntry);
-  convertButton.disabled = true;
-  say('Converting…');
-  try {
-    conversion = await convertLink(
-      {
-        app: appInput.value.trim(),
-        portal: byId<HTMLInputElement>('portal').value.trim(),
-        token: byId<HTMLInputElement>('token').value.trim(),
-      },
-      log,
-    );
-    const { report, title } = conversion;
-    log.add('info', `Finished: ${report.converted.length} widgets migrated`);
-    byId('title').textContent = title;
-    showReport(report);
-    byId('result').hidden = false;
-    say('The app was converted. Review it before publishing it.');
-  } catch (error) {
-    log.add('error', error instanceof Error ? error.message : String(error));
-    say(explainError(error), true);
-  } finally {
-    convertButton.disabled = false;
-  }
-}
-
-form.addEventListener('submit', (event) => {
+byId('form').addEventListener('submit', (event) => {
   event.preventDefault();
-  void convert();
+  const value = appInput.value.trim();
+  void busy(async () => {
+    byId('apps').hidden = true;
+    if (!asksForList()) return convertAll([{ link: value }]);
+    say(`Looking for the apps of ${value}…`);
+    const { apps, total } = await listApps(value, access());
+    showApps(value, apps, total);
+  });
 });
 
-byId('save-config').addEventListener('click', () => {
-  if (conversion) save('config.json', `${JSON.stringify(conversion.config, null, 2)}\n`, 'application/json');
+byId('apps').addEventListener('submit', (event) => {
+  event.preventDefault();
+  const chosen = checkboxes().filter(({ checked }) => checked);
+  const apps = chosen.map(({ value, dataset }) => ({ link: value, title: dataset.title ?? value }));
+  void busy(() => convertAll(apps));
 });
 
-byId('save-report').addEventListener('click', () => {
-  if (!conversion) return;
-  const { title, source, report, config } = conversion;
-  const widgets = Object.keys(config.widgets).length;
-  const summary = { title, source, generatedAt: new Date().toISOString(), widgets };
-  save(`${slugify(title)}-report.md`, reportToMarkdown(report, summary), 'text/markdown');
+appList.addEventListener('change', updateSelection);
+appInput.addEventListener('input', updateStart);
+
+byId('select-all').addEventListener('click', () => {
+  const boxes = checkboxes();
+  const isAll = boxes.every(({ checked }) => checked);
+  for (const box of boxes) box.checked = !isAll;
+  updateSelection();
 });
 
-byId('save-log').addEventListener('click', () => {
-  save(`${slugify(conversion?.title ?? 'app')}-log.txt`, log.toText(), 'text/plain');
+byId('download').addEventListener('click', () => {
+  const [first, second] = conversions;
+  if (!first) return;
+  const name = second ? 'experience-builder-apps' : slugify(first.title);
+  save(`${name}.zip`, zip(filesOf(conversions)), 'application/zip');
 });
 
-// A link to this page can carry the app: ?app=<link or id>. The user still starts the conversion.
+// A link to this page can carry the app: ?app=<link, id or user name>. The user still starts the conversion.
 appInput.value = new URLSearchParams(location.search).get('app') ?? '';
+updateStart();

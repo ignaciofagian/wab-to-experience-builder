@@ -4,6 +4,8 @@ import type { Json } from '../types.ts';
 export interface WabExpression {
   logicalOperator?: string;
   parts?: Array<WabCondition | WabExpression>;
+  /** SQL written when the author saved it, with its dates in UTC. */
+  expr?: string;
 }
 
 interface WabCondition {
@@ -18,6 +20,9 @@ interface WabCondition {
     virtualDate?: unknown;
     virtualDate1?: unknown;
     virtualDate2?: unknown;
+    enableTime?: unknown;
+    enableTime1?: unknown;
+    enableTime2?: unknown;
     /** Unit of "in the last", such as `dateOperatorDays`. */
     range?: unknown;
   };
@@ -99,6 +104,51 @@ const DATE_UNITS: Record<string, string> = {
   dateOperatorYears: 'YEAR',
 };
 
+const MINUTE = 60_000;
+const DAY = 24 * 60 * MINUTE;
+
+const readDate = (value: unknown): number | undefined => {
+  const match = /^(\d{4})-(\d\d)-(\d\d)(?:[ T](\d\d):(\d\d)(?::(\d\d))?)?/.exec(String(value));
+  if (!match) return undefined;
+  const [year = 0, month = 1, day = 1, hour = 0, minute = 0, second = 0] = match
+    .slice(1)
+    .map((part) => Number(part ?? 0));
+  return Date.UTC(year, month - 1, day, hour, minute, second);
+};
+
+/** Hours between the time of the author and UTC that explain a date found in the SQL. */
+function shiftsOf(date: unknown, sql: string): number[] {
+  const written = readDate(date);
+  if (written === undefined) return [];
+  const moments = [...sql.matchAll(/'(\d{4}-\d\d-\d\d \d\d:\d\d:\d\d)'/g)].flatMap(
+    ([, moment]) => readDate(moment) ?? [],
+  );
+  // The end of a period is the start of the next day, and "after" is a minute later.
+  return moments
+    .flatMap((moment) => [moment - written, moment - DAY - written])
+    .map((shift) => Math.round(shift / (15 * MINUTE)) * 15 * MINUTE)
+    .filter((shift) => Math.abs(shift) <= 14 * 60 * MINUTE)
+    .sort((a, b) => Math.abs(a) - Math.abs(b));
+}
+
+/**
+ * Dates of the calendar as moments. They were written in the time zone of the author, which
+ * is only known by comparing them with the same dates in the SQL, where they are in UTC.
+ */
+function fixedDates(dates: unknown[], sql: string): Array<Json | undefined> {
+  const shifts = dates.map((date) => shiftsOf(date, sql));
+  const known = shifts.filter((one) => one.length > 0);
+  // The two ends differ when the clocks changed between them.
+  const common = known[0]?.find((shift) => known.every((one) => one.includes(shift)));
+  return dates.map((date, index) => {
+    const shift = common ?? shifts[index]?.[0];
+    const written = readDate(date);
+    if (shift === undefined || written === undefined || !shifts[index]?.length) return undefined;
+    const [year, month, day] = String(date).slice(0, 10).split('-').map(Number);
+    return { value: written + shift, label: `${month}/${day}/${year}`, isUTC: true };
+  });
+}
+
 interface DateValue {
   inputEditor: string;
   value: Array<Json | null> | null;
@@ -109,7 +159,7 @@ interface DateValue {
 }
 
 /** The dates of a condition; undefined for conditions on other types and for "is blank". */
-function convertDates({ valueObj }: WabCondition, operator: string): DateValue | undefined {
+function convertDates({ valueObj }: WabCondition, operator: string, sql: string): DateValue | undefined {
   if (!operator.startsWith('DATE') || operator.endsWith('_BLANK')) return undefined;
   const saved = valueObj ?? {};
   if (operator.endsWith('_IN_THE_LAST')) {
@@ -127,18 +177,28 @@ function convertDates({ valueObj }: WabCondition, operator: string): DateValue |
         [saved.virtualDate2, saved.value2],
       ]
     : [[saved.virtualDate, saved.value]];
-  const value = ends.map(([name]) => known[String(name)] ?? null);
+  // Dates picked from a list keep the list, which starts empty.
+  const isPicked = !isRange && !String(saved.type).startsWith('unique');
+  const fixed = isPicked
+    ? fixedDates(
+        ends.map(([, date]) => date),
+        sql,
+      )
+    : [];
+  const value = ends.map(([name], index) => known[String(name)] ?? fixed[index] ?? null);
+  const hasTime = [saved.enableTime, saved.enableTime1, saved.enableTime2].includes(true);
+  const picker = hasTime ? 'DATE_TIME_PICKER' : 'DATE_PICKER';
   return {
-    inputEditor: isRange ? 'DATE_RANGE_SELECTOR' : isDouble ? 'DOUBLE_DATE_PICKER' : 'DATE_PICKER',
+    inputEditor: isRange ? 'DATE_RANGE_SELECTOR' : isDouble ? `DOUBLE_${picker}` : picker,
     value: value.some(Boolean) ? value : null,
     isComplete: value.every(Boolean),
     hasFixedDate: ends.some(([, date], index) => !value[index] && !isEmpty(date)),
   };
 }
 
-function convertValue(condition: WabCondition, operator: string): Json {
+function convertValue(condition: WabCondition, operator: string, sql: string): Json {
   const { type, value, value1, value2 } = condition.valueObj ?? {};
-  const dates = convertDates(condition, operator);
+  const dates = convertDates(condition, operator, sql);
   if (operator.endsWith('_BLANK')) {
     return { isValid: true, sourceType: 'USER_INPUT', inputEditor: 'BLANK_SELECTOR', value: null };
   }
@@ -197,6 +257,7 @@ export function convertExpression(source: WabExpression): ConvertedExpression {
     asks: false,
   };
 
+  const sql = typeof source.expr === 'string' ? source.expr : '';
   const convertPart = (part: WabCondition | WabExpression): Json[] => {
     if (!part || typeof part !== 'object') {
       result.unsupported.push('a condition that cannot be read');
@@ -210,7 +271,7 @@ export function convertExpression(source: WabExpression): ConvertedExpression {
     const field = condition.fieldObj?.name;
     const operator = convertOperator(condition.operator);
     const ask = condition.interactiveObj;
-    const dates = operator ? convertDates(condition, operator) : undefined;
+    const dates = operator ? convertDates(condition, operator, sql) : undefined;
     const hasSavedDate = dates?.hasFixedDate === true;
     const source = condition.valueObj?.type;
     if (!field || !operator || source === 'field' || (hasSavedDate && !ask)) {
@@ -231,7 +292,7 @@ export function convertExpression(source: WabExpression): ConvertedExpression {
         type: 'SINGLE',
         jimuFieldName: field,
         operator,
-        valueOptions: convertValue(condition, operator),
+        valueOptions: convertValue(condition, operator, sql),
         displayType: ask ? 'USE_ASK_FOR_VALUE' : 'NONE',
         askForValueOptions: ask
           ? {

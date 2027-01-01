@@ -3,24 +3,45 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <meta name="description" content="Convert ArcGIS Web AppBuilder apps to ArcGIS Experience Builder." />
+    <meta
+      name="description"
+      content="Convert ArcGIS Web AppBuilder apps to ArcGIS Experience Builder in your browser. Free and open source."
+    />
     <meta name="referrer" content="no-referrer" />
-    <link rel="icon" href="data:," />
+    <link rel="icon" href="./icon.svg" type="image/svg+xml" />
+    <link rel="canonical" href="https://ignaciofagian.github.io/wab-to-experience-builder/" />
+    <meta property="og:type" content="website" />
+    <meta property="og:url" content="https://ignaciofagian.github.io/wab-to-experience-builder/" />
+    <meta property="og:title" content="Move your Web AppBuilder apps to Experience Builder" />
+    <meta property="og:description" content="Free and open source converter that works in your browser." />
+    <meta
+      property="og:image"
+      content="https://ignaciofagian.github.io/wab-to-experience-builder/social.png"
+    />
+    <meta property="og:image:alt" content="A dashboard before and after the conversion" />
+    <meta name="twitter:card" content="summary_large_image" />
     <title>Web AppBuilder to Experience Builder</title>
-    <script type="module" crossorigin src="./assets/index-9vsV0fyu.js"></script>
-    <link rel="stylesheet" crossorigin href="./assets/index-BqjW_mN0.css">
+    <script type="module" crossorigin src="./assets/index-BsIouPpC.js"></script>
+    <link rel="stylesheet" crossorigin href="./assets/index-DFbv18IZ.css">
   </head>
   <body>
+    <header class="top">
+      <strong>wab-to-experience-builder</strong>
+      <nav aria-label="Project">
+        <a href="https://github.com/ignaciofagian/wab-to-experience-builder/blob/main/docs/coverage.md"
+          >What is converted</a
+        >
+        <a href="https://github.com/ignaciofagian/wab-to-experience-builder">Source code</a>
+      </nav>
+    </header>
     <main>
-      <h1>Move your Web AppBuilder apps to Experience Builder</h1>
-      <p class="lead">
-        You get a first version of each app, with its map, widgets, colors and settings, and a list of what is
-        left to do. Your original apps are not changed. This is a beta: review every app before publishing it.
-      </p>
-
-      <ol class="steps">
-        <li id="step-choose">
-          <h2>Choose your apps</h2>
+      <section class="intro">
+        <div>
+          <h1>Move your Web&nbsp;AppBuilder apps to Experience&nbsp;Builder</h1>
+          <p class="lead">
+            Get a first version of each app, with its map, layout, widgets and settings, and a report of what
+            is left to do. Your original apps are not changed.
+          </p>
           <form id="form">
             <label for="app">Link of an app, or your ArcGIS user name</label>
             <div class="row">
@@ -28,9 +49,9 @@
               <button id="start" class="primary">Convert app</button>
             </div>
             <p class="hint">
-              With a user name you see all the apps of that user and choose which to convert.
+              With a user name you choose from all the apps of that user.
+              <button type="button" id="example" class="plain">Try an example</button>
             </p>
-            <button type="button" id="example" class="plain">Try an example</button>
             <details>
               <summary>Where do I find the link?</summary>
               <ul>
@@ -65,7 +86,7 @@
           </form>
           <form id="apps" hidden>
             <div class="list-title">
-              <h3 id="apps-title"></h3>
+              <h2 id="apps-title"></h2>
               <button type="button" id="select-all" class="plain">Select all</button>
             </div>
             <ul id="app-list" class="app-list"></ul>
@@ -74,56 +95,131 @@
           <p id="status" role="status"></p>
           <!-- It changes too often to be read aloud. -->
           <p id="progress" class="hint" aria-hidden="true"></p>
-        </li>
+        </div>
 
-        <li id="step-review" class="waiting">
-          <h2>Review the result</h2>
-          <p class="waiting-text">A drawing of the new app and the list of what changed.</p>
-          <div id="review" hidden>
-            <ul id="results" class="results" hidden></ul>
-            <article id="detail" hidden></article>
+        <figure>
+          <div id="compare" class="compare">
+            <img
+              src="./assets/dashboard-after-CugXXdHy.webp"
+              width="1440"
+              height="900"
+              alt="The dashboard in Experience Builder: same map, numbers and chart, with a round gauge"
+            />
+            <img
+              class="before"
+              src="./assets/dashboard-before-Cth4Yy0h.webp"
+              width="1440"
+              height="900"
+              alt="The dashboard in Web AppBuilder: a map, four numbers, a chart and a gauge"
+            />
+            <input
+              id="compare-at"
+              type="range"
+              min="0"
+              max="100"
+              value="50"
+              aria-label="Part of the picture that shows the original app"
+            />
           </div>
-        </li>
+          <div class="compare-names"><span>Web AppBuilder</span><span>Experience Builder</span></div>
+          <figcaption>
+            A dashboard of Esri UK before and after the conversion, without manual changes. Drag to compare.
+          </figcaption>
+        </figure>
+      </section>
 
-        <li id="step-open" class="waiting">
-          <h2>Open it in Experience Builder</h2>
-          <p class="waiting-text">Download the files and copy them to Experience Builder.</p>
-          <div id="open" hidden>
-            <button id="download" class="primary"></button>
-            <p class="hint">
-              A ZIP file with one folder for each app: its configuration, its report and its log.
-            </p>
-            <p>You need Experience Builder Developer Edition 1.22 or later.</p>
-            <ol class="instructions">
-              <li>Create a blank app in Experience Builder and close it.</li>
-              <li>Find its folder, <code>server/public/apps/&lt;number&gt;/</code></li>
-              <li>
-                Replace <code>resources/config/config.json</code> in that folder with the
-                <code>config.json</code> you downloaded.
-              </li>
-              <li>Open the app again, review it and save it.</li>
-            </ol>
-            <p class="note">
-              These steps have not been tested yet: converted apps have only been opened in the viewer of
-              Experience Builder. Keep your original app until you have reviewed the new one. There is no
-              tested way to load this file into ArcGIS Online. To publish the app, download it from the
-              Developer Edition and host it on your web server.
-            </p>
-          </div>
-        </li>
-      </ol>
+      <section id="step-review" hidden>
+        <h2>Review the result</h2>
+        <ul id="results" class="results" hidden></ul>
+        <article id="detail" hidden></article>
+      </section>
+
+      <section id="step-open" hidden>
+        <h2>Open it in Experience Builder</h2>
+        <button id="download" class="primary"></button>
+        <p class="hint">
+          A ZIP file with one folder for each app: its configuration, its report and its log.
+        </p>
+        <p>You need Experience Builder Developer Edition 1.22 or later.</p>
+        <ol class="instructions">
+          <li>Create a blank app in Experience Builder and close it.</li>
+          <li>Find its folder, <code>server/public/apps/&lt;number&gt;/</code></li>
+          <li>
+            Replace <code>resources/config/config.json</code> in that folder with the
+            <code>config.json</code> you downloaded.
+          </li>
+          <li>Open the app again, review it and save it.</li>
+        </ol>
+        <p class="note">
+          These steps have not been tested yet: converted apps have only been opened in the viewer of
+          Experience Builder. Keep your original app until you have reviewed the new one.
+        </p>
+      </section>
 
       <details id="log-section" hidden>
         <summary>Log of the migration</summary>
         <!-- Focusable so that it can be scrolled with the keyboard. -->
         <ol id="log" class="log" tabindex="0" aria-label="Log"></ol>
       </details>
+
+      <section>
+        <h2>Map apps keep their look</h2>
+        <picture class="recording">
+          <source media="(prefers-reduced-motion: reduce)" srcset="./assets/map-still-87YBlTFP.webp" />
+          <source media="(max-width: 700px)" srcset="./assets/map-clicks-phone-05Pp4wol.webp" />
+          <img
+            src="./assets/map-clicks-VL2dyQqF.webp"
+            width="1616"
+            height="497"
+            loading="lazy"
+            alt="Earthquake map in Web AppBuilder and in Experience Builder, side by side. The same clicks open the legend, the layers and the basemaps in both."
+          />
+        </picture>
+        <div class="recording-names"><span>Web AppBuilder</span><span>Experience Builder</span></div>
+        <p class="hint">
+          Earthquake map of the Esri Disaster Response Program. The header, the colors and the place of each
+          tool are kept. The map may start one zoom level further out.
+        </p>
+      </section>
+
+      <section>
+        <h2>Before you start</h2>
+        <dl>
+          <div>
+            <dt>What do I get?</dt>
+            <dd>
+              The configuration of the new app, and a report with what each widget became, what works
+              differently and what was not converted.
+            </dd>
+          </div>
+          <div>
+            <dt>Is it ready to publish?</dt>
+            <dd>
+              No. This is a beta: it saves you from starting from zero, and you review and finish each app in
+              Experience Builder.
+            </dd>
+          </div>
+          <div>
+            <dt>Can I load it into ArcGIS Online?</dt>
+            <dd>
+              There is no tested way yet. Use the Developer Edition, and host the app you download from it on
+              your web server.
+            </dd>
+          </div>
+          <div>
+            <dt>Where does my data go?</dt>
+            <dd>
+              The conversion happens in your browser, and this page has no server. For the preview of public
+              apps, the print service of Esri or of your portal draws the map.
+            </dd>
+          </div>
+        </dl>
+      </section>
     </main>
     <footer>
       <p>
-        Everything happens in your browser: apps go from their portal to this page and nowhere else.
-        <a href="https://github.com/ignaciofagian/wab-to-experience-builder">Source code</a>. Not affiliated
-        with Esri.
+        Free and open source, under the AGPL-3.0 license. Independent project, not affiliated with Esri.
+        ArcGIS, Web AppBuilder and Experience Builder are trademarks of Esri.
       </p>
     </footer>
   </body>

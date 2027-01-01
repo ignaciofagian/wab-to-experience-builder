@@ -44,6 +44,8 @@ export interface WabConfig {
   title?: string;
   subtitle?: string;
   logo?: string;
+  logoLink?: string;
+  logoAlt?: string;
   portalUrl?: string;
   links?: Array<{ label?: string; url?: string }>;
   theme?: { name?: string; styles?: string[]; customStyles?: { mainBackgroundColor?: string } };

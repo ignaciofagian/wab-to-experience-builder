@@ -16,10 +16,11 @@ import {
 import { addPhoneLayouts, PHONE_HEADER_HEIGHT, placedLogo } from './convert/mobile.ts';
 import { hexOf, themeColor, themeDesign } from './convert/themes.ts';
 import { linkAddress } from './convert/html.ts';
+import { mapToolOptions } from './convert/map-tools.ts';
 import { addHtml, addImage, escapeHtml, plainText, type WidgetContext } from './convert/helpers.ts';
 import { MANUAL_REPLACEMENTS, widgetConverters, widgetName } from './convert/widgets.ts';
 import { cleanApp } from './clean.ts';
-import { text } from './json.ts';
+import { obj, text } from './json.ts';
 import type { ResolvedInput } from './input.ts';
 import type { MigrationLog } from './log.ts';
 import { MigrationReport } from './report.ts';
@@ -161,6 +162,7 @@ export async function migrate(
   const design = themeDesign(source);
   const color = themeColor(source);
   const tools: Record<string, boolean> = {};
+  const toolOptions: Json = {};
   const toolPlaces: Array<{ name: string; position: WabPosition }> = [];
   const onMap: LayoutItem[] = [];
   const mapButtons: MapButton[] = [];
@@ -207,6 +209,8 @@ export async function migrate(
       toolPlaces.push({ name: tool.replace(/^can/, ''), position: widget.position ?? {} });
     if (!tools[tool]) report.done(widgetName(widget), widgetLabel(widget), 'Tool of the map');
     tools[tool] = true;
+    const options = mapToolOptions(widgetName(widget), obj(widget.config));
+    if (options) toolOptions[tool.replace(/^can/, '')] = options;
     return true;
   };
   const addButton = async (widget: WabWidget): Promise<void> => {
@@ -508,6 +512,7 @@ export async function migrate(
     label: 'Map',
     config: {
       toolConfig: { canZoom: false, canHome: false, canSearch: false, canNavigation: false, ...tools },
+      ...(Object.keys(toolOptions).length > 0 ? { toolOptions } : {}),
       layoutIndex: 'custom-layout',
       customLayoutPlacement: mapToolPlacement(toolPlaces),
       ...mapState(source),
@@ -776,7 +781,15 @@ const textWidth = (text: string, size: number): number => Math.ceil(text.length 
 function addLogo(source: WabConfig, title: string, context: WidgetContext): string | undefined {
   // `images/app-logo.png` is the logo every new app gets, not one the author chose.
   if (!source.logo || source.logo === 'images/app-logo.png') return undefined;
-  return addImage(context, 'Logo', source.logo, title);
+  const alt = plainText(source.logoAlt);
+  // Apps without an alternative text often repeat the link there.
+  return addImage(
+    context,
+    'Logo',
+    source.logo,
+    /^https?:/i.test(alt) ? title : alt || title,
+    source.logoLink,
+  );
 }
 
 /** Titles keep the font, size and color the author gave them. */

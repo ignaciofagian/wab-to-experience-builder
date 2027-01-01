@@ -1,6 +1,6 @@
 import type { DataSourceRef, Json } from '../types.ts';
 import { MAP_WIDGET_ID, type AppBuilder } from './app-builder.ts';
-import { list, text, texts } from './helpers.ts';
+import { list, plainText, text, texts } from './helpers.ts';
 
 const WORLD_GEOCODER = /geocode(-api)?\.arcgis\.com\/arcgis\/rest\/services\/World\/GeocodeServer/i;
 
@@ -15,6 +15,12 @@ export interface WabSearchSource {
   displayField?: string;
   exactMatch?: boolean;
   searchInCurrentMapExtent?: boolean;
+  countryCode?: string;
+  zoomScale?: number;
+  enableLocalSearch?: boolean;
+  localSearchMinScale?: number;
+  maxSuggestions?: number;
+  maxResults?: number;
 }
 
 const field = (name: string, type = 'STRING', alias = name): Json => ({ jimuName: name, name, type, alias });
@@ -51,7 +57,7 @@ export async function layerSource(
     configId,
     icon: null,
     label: name,
-    hint: source.placeholder ?? '',
+    hint: plainText(source.placeholder),
     searchServiceType: 'FeatureService',
     useDataSource: ref,
     searchFields: searched.map(known),
@@ -62,21 +68,52 @@ export async function layerSource(
   return { item, ref };
 }
 
+const positive = (value: unknown): number | undefined => {
+  const number = Number(value);
+  return number > 0 ? number : undefined;
+};
+
+/** Where a geocoder looks first, and how close the map gets to its results. */
+function geocoderSettings(source: WabSearchSource): Json {
+  const country = text(source.countryCode);
+  const zoomScale = positive(source.zoomScale);
+  const minScale = positive(source.localSearchMinScale);
+  return {
+    searchInCurrentMapExtent: source.searchInCurrentMapExtent === true,
+    enableLocalSearch: source.enableLocalSearch === true,
+    ...(minScale ? { minScale } : {}),
+    ...(country ? { countryCode: country } : {}),
+    ...(zoomScale ? { zoomScale } : {}),
+  };
+}
+
 /** Search with the default geocoder needs no sources; anything else lists its own. */
 export async function convertSearch(config: Json, label: string, app: AppBuilder): Promise<string> {
   const sources = searchSources(config);
+  const most = (limit: 'maxSuggestions' | 'maxResults'): number =>
+    Math.max(0, ...sources.map((source) => Number(source[limit]) || 0)) || 6;
   const base = {
     searchResultView: 'Result_Panel',
     arrangementStyle: 'Style1',
     searchResultStyle: 'Classic',
-    maxSuggestions: 6,
+    hint: plainText(
+      text(config.allPlaceholder) ?? (sources.length === 1 ? sources[0]?.placeholder : undefined),
+    ),
+    // Each source had its own limits; now there is one for all of them.
+    maxSuggestions: most('maxSuggestions'),
     recentSearchesMaxNumber: 6,
-    resultMaxNumber: 6,
+    resultMaxNumber: most('maxResults'),
     // Otherwise the text searched stays as a filter of the layers, for every widget.
     enableFiltering: false,
   };
   const onlyWorld = sources.every(
-    (source) => source.type !== 'query' && WORLD_GEOCODER.test(source.url ?? ''),
+    (source) =>
+      source.type !== 'query' &&
+      WORLD_GEOCODER.test(source.url ?? '') &&
+      // The default geocoder has no settings.
+      !text(source.countryCode) &&
+      !positive(source.zoomScale) &&
+      source.searchInCurrentMapExtent !== true,
   );
   const addDefault = (): string =>
     app.addWidget({
@@ -107,11 +144,12 @@ export async function convertSearch(config: Json, label: string, app: AppBuilder
         configId,
         icon: null,
         label: name,
-        hint: source.placeholder ?? '',
+        hint: plainText(source.placeholder),
         searchServiceType: 'GeocodeService',
         useUtility: { utilityId },
         singleLineFieldName: source.singleLineFieldName || 'SingleLine',
         isSupportSuggest: true,
+        ...geocoderSettings(source),
         outputDataSourceId: output,
         displayFields: [field('Default Address')],
         addressFields: [field('Default Address')],

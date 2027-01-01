@@ -95,6 +95,8 @@ export function cleanApp(value: unknown): WabConfig {
     title: text(app.title),
     subtitle: text(app.subtitle),
     logo: text(app.logo),
+    logoLink: text(app.logoLink),
+    logoAlt: text(app.logoAlt),
     portalUrl: text(app.portalUrl),
     titleColor: text(app.titleColor),
     links: list(app.links).map(({ label, url }) => defined({ label: text(label), url: text(url) })),

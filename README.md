@@ -62,12 +62,12 @@ These steps have not been tested yet; converted apps have only been opened in th
 | Web AppBuilder                                                                                   | Experience Builder                                 |
 | ------------------------------------------------------------------------------------------------ | -------------------------------------------------- |
 | Web map and initial extent                                                                       | Map widget                                         |
-| Title, subtitle, logo, links and color                                                           | Header and theme color                             |
+| Title, subtitle, logo with its link, links and color                                             | Header and theme color                             |
 | Zoom, Home, My Location, Scalebar, Overview Map, Full Screen, Extent Navigate, Compass, Navigate | Tools of the Map widget                            |
 | Widgets of the header or the panel                                                               | Widget Controller                                  |
 | Splash                                                                                           | Splash window                                      |
 | About                                                                                            | Text                                               |
-| Search, with its own locators and layers                                                         | Search                                             |
+| Search, with its own locators, layers, country and limits                                        | Search                                             |
 | Filter and Query, with conditions, values asked to the reader, spatial filters and order         | Filter and Query                                   |
 | Layer List, with its hidden layers and the actions of its menu                                   | Map Layers                                         |
 | Print, with the templates of its service                                                         | Print                                              |
@@ -122,7 +122,7 @@ Also different:
 - Phones get a layout of their own: the title, one bar with all the buttons, and the map. Dashboards show their cells in tabs below the map. Tablets use the large screen layout.
 - Filters by fixed dates have to be set again. Queries do not preselect a spatial filter or keep the symbols of their results. To query by the features of another layer, readers select them on the map first.
 - Each layer, and not each widget, says whether its data can be exported. Export stays off when no widget of the app offered it; when only some did, the report names the others.
-- Attribute tables follow the order of the web map.
+- A layer has one initial order for every table. When it cannot be kept, the report names the table.
 - Related charts need the pop-ups of their layer turned on in the web map, to select its features.
 
 ## Use it as a library

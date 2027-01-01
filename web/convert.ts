@@ -13,6 +13,8 @@ export interface Access {
 
 export interface Conversion extends MigrationResult {
   source: string;
+  /** Converted without a token: anyone can open its map. */
+  isPublic: boolean;
   log: MigrationLog;
 }
 
@@ -38,7 +40,7 @@ export async function convertLink(
   const input = await resolveRemote(app, { client, portalUrl: portal || DEFAULT_PORTAL_URL });
   const result = await migrate(input, client, log);
   log.add('info', `Finished: ${result.report.converted.length} widgets migrated`);
-  return { ...result, source: input.source, log };
+  return { ...result, source: input.source, isPublic: !token, log };
 }
 
 export async function listApps(

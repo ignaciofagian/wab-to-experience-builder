@@ -24,7 +24,9 @@ const LAYERS: WebMapLayer[] = [
   { id: 'trees', title: 'Trees', url: 'https://example.com/arcgis/rest/services/Trees/FeatureServer/0' },
 ];
 
-const convert = (...widgets: Array<[name: string, config: Json | null, label?: string]>) =>
+type Widget = [name: string, config: Json | null, label?: string];
+const convert = (...widgets: Widget[]) => convertApp({}, ...widgets);
+const convertApp = (app: Json, ...widgets: Widget[]) =>
   migrate(
     {
       source: 'https://www.arcgis.com/home/item.html?id=a',
@@ -33,6 +35,7 @@ const convert = (...widgets: Array<[name: string, config: Json | null, label?: s
       app: {
         title: 'Town',
         map: { itemId: 'map1' },
+        ...app,
         widgetPool: {
           widgets: widgets.map(([name, config, label = name]) => ({
             name,
@@ -212,14 +215,30 @@ describe('export of data', () => {
 });
 
 describe('other settings', () => {
-  it('keeps the attachments of the table and names the order it loses', async () => {
+  it('keeps the attachments and the order of the tables', async () => {
     const layerInfos = [
-      { id: 'roads', name: 'Roads', sortField: 'KIND', showAttachments: true },
-      { id: 'trees', name: 'Trees', sortField: 'OBJECTID' },
+      { id: 'roads', name: 'Roads', sortField: 'kind', isDescending: true, showAttachments: true },
+      { id: 'trees', name: 'Trees', sortField: 'HEIGHT' },
     ];
     const result = await convert(['AttributeTable', { layerInfos }]);
     expect(find(result, 'table').config.enableAttachments).toBe(true);
-    expect(messages(result)).toContain('no longer start sorted: Roads by KIND.');
+    expect(result.config.dataSources.dataSource_1?.childDataSourceJsons).toEqual({
+      group: {
+        childDataSourceJsons: { roads: { query: { orderBy: [{ jimuFieldName: 'KIND', order: 'DESC' }] } } },
+      },
+    });
+    // The layer of trees cannot be read, and sorting by an unknown field would empty its table.
+    expect(messages(result)).toContain('no longer start sorted: Trees by HEIGHT.');
+  });
+
+  it('sorts a layer only once, and names the table that loses its order', async () => {
+    const table = (sortField: string): Json => ({ layerInfos: [{ id: 'roads', name: 'Roads', sortField }] });
+    const same = await convert(['AttributeTable', table('KIND')], ['AttributeTable', table('KIND')]);
+    expect(messages(same)).not.toContain('sorted');
+    const sorted = { ...table('OBJECTID') };
+    (sorted.layerInfos as Json[])[0]!.isDescending = true;
+    const other = await convert(['AttributeTable', table('KIND')], ['AttributeTable', sorted, 'Second']);
+    expect(messages(other)).toContain('Second: These tables no longer start sorted: Roads by OBJECTID.');
   });
 
   it('keeps a swipe without a chosen layer', async () => {
@@ -233,5 +252,101 @@ describe('other settings', () => {
   it('writes the name of a widget without HTML entities', async () => {
     const { config } = await convert(['Draw', {}, 'Parks &amp; <b>Trees</b>']);
     expect(Object.values(config.widgets).map(({ label }) => label)).toContain('Parks & Trees');
+  });
+});
+
+describe('settings of the app', () => {
+  const logoOf = async (app: Json) => {
+    const { config } = await convertApp({ logo: 'https://example.com/logo.png', ...app });
+    const logo = Object.values(config.widgets).find(({ label }) => label === 'Logo');
+    return logo?.config.functionConfig as Json;
+  };
+
+  it('keeps the link and the text of the logo', async () => {
+    const logo = await logoOf({ logoLink: 'https://example.com/town', logoAlt: 'Town seal' });
+    expect(logo).toMatchObject({
+      altText: 'Town seal',
+      linkParam: { linkType: 'WEB_ADDRESS', openType: '_blank', value: 'https://example.com/town' },
+    });
+  });
+
+  it('leaves out a logo link that leads nowhere', async () => {
+    const logo = await logoOf({ logoLink: 'http://', logoAlt: 'http://' });
+    expect(logo).toMatchObject({ altText: 'Town', linkParam: {} });
+  });
+
+  it('keeps the settings of the tools of the map', async () => {
+    const result = await convert(
+      ['Scalebar', { scalebar: { scalebarStyle: 'ruler', scalebarUnit: 'english', addSeparator: true } }],
+      ['MyLocation', { locateButton: { scale: 5000, useTracking: true }, useCompass: true }],
+      ['OverviewMap', { overviewMap: { visible: true, attachTo: 'top-right' } }],
+    );
+    expect(result.config.widgets.widget_1?.config.toolOptions).toEqual({
+      ScaleBar: { style: 'ruler', unit: 'imperial', decimalPlace: 0, thousandSeparator: true },
+      Locate: {
+        scale: 5000,
+        track: { locationOnlyStateEnabled: true, mapNorthUpStateEnabled: true, mapRotateStateEnabled: true },
+      },
+      OverviewMap: { position: 'top-right', initiallyExpand: true },
+    });
+    const usual = await convert(['Scalebar', {}], ['MyLocation', null], ['OverviewMap', {}]);
+    expect(usual.config.widgets.widget_1?.config).not.toHaveProperty('toolOptions');
+  });
+
+  it('zooms to the features filtered only when the app did', async () => {
+    const part = {
+      fieldObj: { name: 'KIND' },
+      operator: 'stringOperatorIs',
+      valueObj: { type: 'value', value: 'A' },
+    };
+    const filters = [{ name: 'Kind', layerId: 'roads', filter: { logicalOperator: 'AND', parts: [part] } }];
+    const { config } = await convert(['Filter', { filters, zoomto: true }]);
+    expect(Object.values(config.messageConfigs)).toMatchObject([
+      {
+        messageType: 'DATA_SOURCE_FILTER_CHANGE',
+        actions: [{ widgetId: 'widget_1', actionName: 'zoomToFeature', config: { useAnyTriggerData: true } }],
+      },
+    ]);
+    const still = await convert(['Filter', { filters, zoomto: false }]);
+    expect(Object.values(still.config.messageConfigs)).toEqual([]);
+  });
+});
+
+describe('search', () => {
+  const world = {
+    type: 'locator',
+    name: 'World',
+    url: 'https://geocode.arcgis.com/arcgis/rest/services/World/GeocodeServer',
+  };
+
+  it('keeps the country, the scale and the limits', async () => {
+    const source = {
+      ...world,
+      placeholder: 'Address',
+      countryCode: 'CAN',
+      zoomScale: 2500,
+      enableLocalSearch: true,
+      localSearchMinScale: 300000,
+      maxSuggestions: 10,
+      maxResults: 3,
+    };
+    const { config } = find(await convert(['Search', { sources: [source] }]), 'search');
+    expect(config).toMatchObject({ hint: 'Address', maxSuggestions: 10, resultMaxNumber: 3 });
+    expect(config.datasourceConfig).toMatchObject([
+      { countryCode: 'CAN', zoomScale: 2500, enableLocalSearch: true, minScale: 300000 },
+    ]);
+  });
+
+  it('uses the default geocoder when it has no settings', async () => {
+    const config = {
+      sources: [{ ...world, zoomScale: null, countryCode: '' }],
+      allPlaceholder: 'Find &amp; go',
+    };
+    expect(find(await convert(['Search', config]), 'search').config).toMatchObject({
+      sourceType: 'MapCentric',
+      hint: 'Find & go',
+      maxSuggestions: 6,
+      resultMaxNumber: 6,
+    });
   });
 });

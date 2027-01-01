@@ -1,6 +1,6 @@
 import type { Extent, Json, WabWidget } from '../types.ts';
 import { analysis, geoprocessing } from './analysis.ts';
-import { MAP_DATA_SOURCE_ID, type AppBuilder } from './app-builder.ts';
+import { MAP_DATA_SOURCE_ID, MAP_WIDGET_ID, type AppBuilder } from './app-builder.ts';
 import { basemapGallery } from './basemaps.ts';
 import { chart, coordinateConversion, groupFilter, infoSummary, summary, timeline } from './data-widgets.ts';
 import { directions } from './directions.ts';
@@ -11,6 +11,7 @@ import {
   list,
   MAP_VIEW_ID,
   obj,
+  plainText,
   text,
   useMap,
   type WidgetConverter,
@@ -57,7 +58,7 @@ const filter: WidgetConverter = async (config, label, { app }) => {
   }
   if (config.allowCustom === true)
     app.report.warn('widget', label, 'Custom filters written by the reader are not carried over.');
-  return app.addWidget({
+  const id = app.addWidget({
     uri: 'widgets/common/filter/',
     label,
     config: {
@@ -72,6 +73,14 @@ const filter: WidgetConverter = async (config, label, { app }) => {
     },
     useDataSources: [...fieldsBySource.values()] as never,
   });
+  if (config.zoomto === true)
+    app.addMessage(id, 'DATA_SOURCE_FILTER_CHANGE', MAP_WIDGET_ID, 'zoomToFeature', {
+      useDataSource: null,
+      useDataSources: [],
+      useAnyTriggerData: true,
+      goToInitialMapExtentWhenSelectionCleared: false,
+    });
+  return id;
 };
 
 const layerList: WidgetConverter = async (config, label, { app }) => {
@@ -338,7 +347,7 @@ async function tableLayer(app: AppBuilder, layer: Json): Promise<Json[]> {
     alias,
   });
   const shown = fields.map((field) => ({
-    ...describe(String(field.name), text(field.alias) ?? info.alias(String(field.name))),
+    ...describe(String(field.name), plainText(text(field.alias) ?? info.alias(String(field.name)))),
     visible: true,
   }));
   return [
@@ -389,11 +398,17 @@ const attributeTable: WidgetConverter = async (config, label, { app }) => {
     ({ sortField, isDescending }) =>
       text(sortField) && (isDescending === true || !/^(objectid|fid|oid)(_\d+)?$/i.test(String(sortField))),
   );
-  if (sorted.length > 0)
+  const sorts = await Promise.all(
+    sorted.map(({ id, layer, sortField, isDescending }) =>
+      app.sortLayer(text(id) ?? '', text(obj(layer).url), String(sortField), isDescending === true),
+    ),
+  );
+  const unsorted = sorted.filter((_, index) => !sorts[index]);
+  if (unsorted.length > 0)
     app.report.info(
       'widget',
       label,
-      `Its tables follow the order of the web map, and no longer start sorted: ${sorted.map(({ name, id, sortField }) => `${text(name) ?? id} by ${sortField}`).join(', ')}.`,
+      `These tables no longer start sorted: ${unsorted.map(({ name, id, sortField }) => `${text(name) ?? id} by ${sortField}`).join(', ')}.`,
     );
   await app.readLayers({ urls: partial.map((layer) => obj(layer.layer).url) });
   const layersConfig = (await Promise.all(partial.map((layer) => tableLayer(app, layer)))).flat();

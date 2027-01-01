@@ -47,6 +47,7 @@ interface SourceNode {
   childDataSourceJsons?: Record<string, SourceNode>;
   dataViews?: Record<string, Json>;
   disableExport?: boolean;
+  query?: { orderBy: Json[] };
 }
 
 type WidgetInput = Omit<ExbWidget, 'id' | 'version'>;
@@ -217,7 +218,7 @@ export class AppBuilder {
   }
 
   /** Makes a widget act when another one says that something happened. */
-  addMessage(from: string, messageType: string, to: string, actionName: string): void {
+  addMessage(from: string, messageType: string, to: string, actionName: string, config?: Json): void {
     const id = this.nextId('messageConfig');
     const action = {
       actionId: `${to}-${actionName}-1`,
@@ -225,6 +226,7 @@ export class AppBuilder {
       messageWidgetId: from,
       actionName,
       description: null,
+      ...(config ? { config } : {}),
       version: EXB_VERSION,
     };
     this.messageConfigs[id] = { id, widgetId: from, messageType, actions: [action] };
@@ -445,6 +447,27 @@ export class AppBuilder {
     }
     for (const [id, source] of Object.entries(this.dataSources))
       if (id !== MAP_DATA_SOURCE_ID && source.isOutputFromWidget !== true) source.disableExport = true;
+  }
+
+  /**
+   * Sorts the features of a layer in the widgets that list them. Returns whether it could:
+   * a layer has only one order, and an unknown field would leave its widgets empty.
+   */
+  async sortLayer(
+    layerId: string,
+    url: string | undefined,
+    field: string,
+    descending: boolean,
+  ): Promise<boolean> {
+    const info = await this.layerInfo(layerId, url);
+    const known = info.fields.find(({ name }) => name.toLowerCase() === field.toLowerCase());
+    const path = await this.pathInMap(layerId);
+    const node = path && known ? this.childSource(path) : undefined;
+    if (!node || !known) return false;
+    const orderBy = [{ jimuFieldName: known.name, order: descending ? 'DESC' : 'ASC' }];
+    if (node.query) return JSON.stringify(node.query.orderBy) === JSON.stringify(orderBy);
+    node.query = { orderBy };
+    return true;
   }
 
   /** Part of a layer: the features that meet a condition. The map keeps showing all of them. */

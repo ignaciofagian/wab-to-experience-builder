@@ -76,7 +76,7 @@ const styleAttribute = (styles: Array<[string, string]>): string =>
 export function linkAddress(value: string | undefined): string | undefined {
   const url = (value ?? '').trim();
   if (url.startsWith('//')) return `https:${url}`;
-  return /^(https?:|mailto:|tel:)/i.test(url) ? url : undefined;
+  return /^(https?:\/\/[^/\s]|mailto:|tel:)/i.test(url) ? url : undefined;
 }
 
 /** `onLost` gets what the text widget cannot show. */

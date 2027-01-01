@@ -270,3 +270,46 @@ export const select: WidgetConverter = async (config, label, { app }) => {
     ...(refs.length > 0 ? { useDataSources: refs } : {}),
   });
 };
+
+const SCALE_UNITS: Record<string, string> = { english: 'imperial', metric: 'metric', dual: 'dual' };
+const CORNERS = ['top-left', 'top-right', 'bottom-left', 'bottom-right'];
+
+/** Settings of a tool of the map, or nothing when the app kept the usual ones. */
+export function mapToolOptions(name: string, config: Json): Json | undefined {
+  if (name === 'Scalebar') {
+    const { scalebarStyle, scalebarUnit, decimalPlaces, addSeparator } = obj(config.scalebar);
+    const unit = SCALE_UNITS[String(scalebarUnit)];
+    const style = text(scalebarStyle);
+    if (!unit && !style) return undefined;
+    return {
+      style: style && ['line', 'ruler', 'number'].includes(style) ? style : 'line',
+      unit: unit ?? 'imperial',
+      decimalPlace: Math.max(0, Number(decimalPlaces) || 0),
+      thousandSeparator: addSeparator === true,
+    };
+  }
+  if (name === 'MyLocation') {
+    const { scale, useTracking } = obj(config.locateButton);
+    const size = Number(scale);
+    const options = {
+      ...(size > 0 ? { scale: size } : {}),
+      ...(useTracking === true
+        ? {
+            track: {
+              locationOnlyStateEnabled: true,
+              mapNorthUpStateEnabled: true,
+              mapRotateStateEnabled: config.useCompass === true,
+            },
+          }
+        : {}),
+    };
+    return Object.keys(options).length > 0 ? options : undefined;
+  }
+  if (name === 'OverviewMap') {
+    const { visible, attachTo } = obj(config.overviewMap);
+    const corner = CORNERS.find((one) => one === attachTo);
+    if (visible !== true && !corner) return undefined;
+    return { position: corner ?? 'bottom-right', initiallyExpand: visible === true };
+  }
+  return undefined;
+}

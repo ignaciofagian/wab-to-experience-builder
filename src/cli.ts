@@ -6,6 +6,7 @@ import { defaultTokenHosts, HttpArcGisClient } from './arcgis/client.ts';
 import { findApps } from './catalog.ts';
 import { DEFAULT_PORTAL_URL, describeInput } from './input.ts';
 import { resolveInput } from './local-input.ts';
+import { findInstalledConfig, installConfig } from './install.ts';
 import { formatEntry, MigrationLog } from './log.ts';
 import { migrate, type MigrationResult } from './migrate.ts';
 import { reportToMarkdown, slugify } from './report.ts';
@@ -20,6 +21,8 @@ app, or a local app folder or config.json.
 
 Options:
   -o, --out <dir>    output folder (default: ./out/<app title>)
+  --into <folder>    also put the app in place of a blank one of Experience Builder:
+                     server/public/apps/<number>. What was there is copied to --out
   --list <user>      list the Web AppBuilder apps of a user, without converting them
   --portal <url>     portal of an item id or a user (default: ${DEFAULT_PORTAL_URL})
   --token <token>    ArcGIS token for secured content, or set ARCGIS_TOKEN
@@ -29,6 +32,7 @@ Options:
 
 interface Options {
   out?: string;
+  into?: string;
   portal: string;
   token?: string;
   verbose: boolean;
@@ -45,7 +49,9 @@ function folderFor(title: string, out: string | undefined): string {
   return folder;
 }
 
-async function convert(input: string, { out, portal, token, verbose }: Options): Promise<void> {
+async function convert(input: string, { out, into, portal, token, verbose }: Options): Promise<void> {
+  // A wrong folder is said before the work, not after.
+  const installed = into ? await findInstalledConfig(into) : undefined;
   const target = describeInput(input, portal);
   const tokenPortal = target.kind === 'item' ? target.portalUrl : portal;
   const log = new MigrationLog((entry) => {
@@ -88,6 +94,9 @@ async function convert(input: string, { out, portal, token, verbose }: Options):
       `  Migrated: ${report.converted.length} · Not migrated: ${report.count('unsupported')} · With differences: ${report.count('warning')} · Notes: ${report.count('info')}\n` +
       `  ${join(outDir, 'config.json')}\n  ${join(outDir, 'migration-report.md')}\n  ${logFile}\n`,
   );
+  if (!installed) return;
+  const backup = await installConfig(installed, config, outDir);
+  process.stdout.write(`  Placed in ${installed}\n  What was there: ${backup}\n`);
 }
 
 async function listApps(userName: string, portal: string, token: string | undefined): Promise<void> {
@@ -103,6 +112,7 @@ async function run(): Promise<void> {
     allowPositionals: true,
     options: {
       out: { type: 'string', short: 'o' },
+      into: { type: 'string' },
       list: { type: 'string' },
       portal: { type: 'string', default: DEFAULT_PORTAL_URL },
       token: { type: 'string' },
@@ -116,10 +126,18 @@ async function run(): Promise<void> {
     return;
   }
   const token = values.token ?? process.env.ARCGIS_TOKEN;
-  const { list, out, portal, verbose } = values;
+  const { list, out, into, portal, verbose } = values;
   if (list) return listApps(list, portal, token);
 
-  const options: Options = { portal, verbose, ...(out ? { out } : {}), ...(token ? { token } : {}) };
+  if (into && positionals.length > 1) throw new Error('--into takes one app at a time.');
+
+  const options: Options = {
+    portal,
+    verbose,
+    ...(out ? { out } : {}),
+    ...(into ? { into } : {}),
+    ...(token ? { token } : {}),
+  };
   for (const input of positionals)
     try {
       await convert(input, options);

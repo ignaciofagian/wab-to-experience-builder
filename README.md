@@ -49,6 +49,12 @@ You need Experience Builder Developer Edition 1.22 or later.
 3. Replace `resources/config/config.json` in that folder with the converted `config.json`.
 4. Open the app again, review it and save it.
 
+With the command line, `--into` does step 3 and keeps a copy of the file it replaces:
+
+```sh
+pnpm cli <app id> --into "<Experience Builder>/server/public/apps/<number>"
+```
+
 These steps have not been tested yet. There is no tested way to load the file into ArcGIS Online either: to publish the app, download it from the Developer Edition and host it on your web server.
 
 ## Command line

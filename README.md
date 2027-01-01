@@ -69,7 +69,7 @@ These steps have not been tested yet; converted apps have only been opened in th
 | About                                                                                            | Text                                               |
 | Search, with its own locators and layers                                                         | Search                                             |
 | Filter and Query, with conditions, values asked to the reader, spatial filters and order         | Filter and Query                                   |
-| Layer List, with its hidden layers                                                               | Map Layers                                         |
+| Layer List, with its hidden layers and the actions of its menu                                   | Map Layers                                         |
 | Print, with the templates of its service                                                         | Print                                              |
 | Infographic, with its texts, images, numbers, gauges and charts                                  | A panel with the same cells: Text, Image and Chart |
 | Chart, with its filters and colors                                                               | Chart, in tabs when there are several              |
@@ -90,7 +90,10 @@ These steps have not been tested yet; converted apps have only been opened in th
 | Bookmark, Swipe, Measurement, Share                                                              | The widget of the same name, with its settings     |
 | Basemap Gallery, with its own basemaps                                                           | Basemap Gallery                                    |
 | Directions, with its services, units and barriers                                                | Directions                                         |
-| Add Data, Attribute Table, Coordinate, Draw, Legend, Select                                      | The equivalent widget, with default settings       |
+| Attribute Table, Select, with their layers                                                       | Table, Select                                      |
+| Coordinate, Draw, with their systems and units                                                   | Coordinates, Draw                                  |
+| Add Data, with the places it searches                                                            | Add Data                                           |
+| Legend                                                                                           | Legend                                             |
 
 ### Themes
 
@@ -118,6 +121,8 @@ Also different:
 - Rules of Smart Editor, such as fields that depend on others, and presets have to be set again.
 - Phones get a layout of their own: the title, one bar with all the buttons, and the map. Dashboards show their cells in tabs below the map. Tablets use the large screen layout.
 - Filters by fixed dates have to be set again. Queries do not preselect a spatial filter or keep the symbols of their results. To query by the features of another layer, readers select them on the map first.
+- Each layer, and not each widget, says whether its data can be exported. Export stays off when no widget of the app offered it; when only some did, the report names the others.
+- Attribute tables follow the order of the web map.
 - Related charts need the pop-ups of their layer turned on in the web map, to select its features.
 
 ## Use it as a library

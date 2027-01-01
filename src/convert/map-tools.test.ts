@@ -1,0 +1,237 @@
+import { describe, expect, it } from 'vitest';
+import type { ArcGisClient } from '../arcgis/client.ts';
+import { migrate, type MigrationResult } from '../migrate.ts';
+import type { ExbWidget, Json, WebMapLayer } from '../types.ts';
+
+const ROADS = 'https://example.com/arcgis/rest/services/Roads/FeatureServer/0';
+const OTHER = 'https://example.com/arcgis/rest/services/Other/FeatureServer/0';
+const service = {
+  objectIdField: 'OBJECTID',
+  fields: [
+    { name: 'OBJECTID', type: 'esriFieldTypeOID' },
+    { name: 'KIND', type: 'esriFieldTypeString' },
+  ],
+};
+const client: ArcGisClient = {
+  getJson: async <T>(url: string): Promise<T> => {
+    if (url !== ROADS && url !== OTHER) throw new Error(`No response for ${url}`);
+    return service as T;
+  },
+  getText: async () => '',
+};
+const LAYERS: WebMapLayer[] = [
+  { id: 'group', title: 'Group', layers: [{ id: 'roads', title: 'Roads', url: ROADS }] },
+  { id: 'trees', title: 'Trees', url: 'https://example.com/arcgis/rest/services/Trees/FeatureServer/0' },
+];
+
+const convert = (...widgets: Array<[name: string, config: Json | null, label?: string]>) =>
+  migrate(
+    {
+      source: 'https://www.arcgis.com/home/item.html?id=a',
+      portalUrl: 'https://www.arcgis.com',
+      appItemId: 'app1',
+      app: {
+        title: 'Town',
+        map: { itemId: 'map1' },
+        widgetPool: {
+          widgets: widgets.map(([name, config, label = name]) => ({
+            name,
+            label,
+            uri: `widgets/${name}/Widget`,
+            config: config ?? undefined,
+          })),
+        },
+      },
+      webMap: { operationalLayers: structuredClone(LAYERS) },
+    },
+    client,
+  );
+const find = ({ config }: MigrationResult, uri: string): ExbWidget => {
+  const widget = Object.values(config.widgets).find((one) => one.uri.endsWith(`/${uri}/`));
+  if (!widget) throw new Error(`No ${uri} widget`);
+  return widget;
+};
+const messages = ({ report }: MigrationResult): string =>
+  report.issues.map(({ subject, message }) => `${subject}: ${message}`).join('\n');
+
+describe('tools of the map keep the settings of the author', () => {
+  it('leaves out of the layer list the actions the app hid', async () => {
+    const contextMenu = { ZoomTo: true, Transparency: false, EnableOrDisablePopup: false };
+    const list = find(await convert(['LayerList', { contextMenu }]), 'map-layers');
+    expect(list.config).toMatchObject({ goto: true, opacity: false, popup: false, reorderLayers: true });
+    expect(list.enableDataAction).toBe(true);
+    const noTable = await convert(['LayerList', { contextMenu: { OpenAttributeTable: false } }]);
+    expect(find(noTable, 'map-layers').enableDataAction).toBe(false);
+  });
+
+  it('measures in the units the author chose, not in those of the template', async () => {
+    const result = await convert([
+      'Measurement',
+      {
+        defaultLengthUnit: 'esriMiles',
+        defaultAreaUnit: 'esriSquareMiles',
+        measurement: { defaultLengthUnit: 'esriFeetUS', defaultAreaUnit: 'esriAcres' },
+        showArea: false,
+      },
+    ]);
+    expect(find(result, 'measurement').config).toMatchObject({
+      defaultDistanceUnit: 'us-feet',
+      defaultAreaUnit: 'acres',
+      enableDistance: true,
+      enableArea: false,
+    });
+  });
+
+  it('shows coordinates in the systems of the app, the default one first', async () => {
+    const projected = { isGeographicCS: false, spheroidCS: 4326, defaultUnit: 'Meter' };
+    const result = await convert([
+      'Coordinate',
+      {
+        spatialReferences: [
+          { wkid: '3857', label: 'Web_Mercator', outputUnit: 'DEGREE_MINUTE_SECONDS', options: projected },
+          {
+            wkid: '3424',
+            label: 'New_Jersey',
+            alias: 'State plane',
+            isDefault: true,
+            outputUnit: 'FOOT',
+            transformationWkid: '1515',
+            transformForward: true,
+            options: { ...projected, spheroidCS: 4269, defaultUnit: 'Foot_US' },
+          },
+        ],
+        decimalPlaces: 0,
+        addSeparator: true,
+        displayOrderLonLat: false,
+      },
+    ]);
+    const { config } = find(result, 'coordinates');
+    expect(config).toMatchObject({ coordinateDecimal: 0, showSeparators: true, displayOrder: 'YX' });
+    expect(config.coordinateSystem).toMatchObject([
+      { name: 'State plane', wkid: '3424', displayUnit: 'FOOT', datumWkid: '1515', transformForward: true },
+      // Degrees belong to the geographic system.
+      { wkid: '4326', displayUnit: 'DEGREE_MINUTE_SECONDS' },
+    ]);
+    expect(JSON.stringify(config.coordinateSystem)).toContain('Foot_US');
+  });
+
+  it('shows longitude and latitude when the app names no system', async () => {
+    const { config } = find(await convert(['Coordinate', { spatialReferences: [] }]), 'coordinates');
+    expect(config.coordinateSystem).toMatchObject([{ wkid: '4326', displayUnit: 'DECIMAL_DEGREES' }]);
+  });
+
+  it('draws with the units of the app and adds the drawings to the layer list', async () => {
+    const result = await convert([
+      'Draw',
+      { isOperationalLayer: true, distanceUnits: [{ unit: 'FEET', abbr: 'pies' }], areaUnits: [] },
+    ]);
+    const { config } = find(result, 'draw');
+    const units = config.measurementsUnitsInfos as Json[];
+    expect(config.layerListMode).toBe('show');
+    expect(units.filter(({ type }) => type === 'Polyline')).toMatchObject([{ value: 'feet', label: 'pies' }]);
+    expect(units.filter(({ type }) => type === 'Polygon')).toHaveLength(7);
+  });
+
+  it('looks for data only where the app allowed', async () => {
+    const result = await convert([
+      'AddData',
+      {
+        scopeOptions: {
+          defaultScope: 'Curated',
+          MyContent: { allow: true },
+          MyOrganization: { allow: false },
+          Curated: { allow: true, label: 'Town data', filter: 'group:abc' },
+          ArcGISOnline: { allow: false },
+        },
+        addFromUrl: { allow: false },
+        addFromFile: { allow: true },
+      },
+    ]);
+    const { config } = find(result, 'add-data');
+    expect(config.itemCategoriesInfo).toMatchObject([
+      { type: 'CURATED', customLabel: 'Town data', curatedFilter: 'group:abc' },
+      { type: 'MY_CONTENT' },
+    ]);
+    expect(config.disableAddByUrl).toBe(true);
+    expect(config.disableAddByFile).toBeUndefined();
+  });
+
+  it('selects with the tools and the layers of the app', async () => {
+    const result = await convert([
+      'Select',
+      {
+        geometryTypes: ['CIRCLE', 'POLYGON', 'FREEHAND_POLYGON'],
+        selectionMode: 'wholly',
+        enableByDefault: true,
+        layerState: { group: { selected: true }, roads: { selected: true }, trees: { selected: false } },
+      },
+    ]);
+    const { config } = find(result, 'select');
+    expect(config.interactiveTools).toEqual({
+      tools: ['circle', 'polygon'],
+      partiallyWithin: false,
+      defaultTool: 'circle',
+      activateByDefault: true,
+    });
+    const [view] = Object.values(config.mapInfo as Record<string, Json>);
+    expect(view).toMatchObject({
+      syncWithMap: false,
+      dataSourceItems: [{ jimuLayerViewId: 'widget_1-dataSource_1-group-roads' }],
+    });
+  });
+});
+
+describe('export of data', () => {
+  const query = (enableExport: boolean): Json => ({
+    queries: [{ name: 'Find', url: OTHER, filter: { parts: [], expr: '1=1' }, enableExport }],
+  });
+
+  it('stays off in every layer when no widget offered it', async () => {
+    const { config } = await convert(['AttributeTable', { hideExportButton: true }], ['Query', query(false)]);
+    const { dataSource_1: map, dataSource_2: other } = config.dataSources;
+    expect(map?.childDataSourceJsons).toMatchObject({
+      group: { disableExport: true, childDataSourceJsons: { roads: { disableExport: true } } },
+      trees: { disableExport: true },
+    });
+    expect(other).toMatchObject({ url: OTHER, disableExport: true });
+  });
+
+  it('is named when only some widgets offered it', async () => {
+    const result = await convert(
+      ['AttributeTable', { hideExportButton: true }, 'Table'],
+      ['Select', { allowExport: true }, 'Pick'],
+    );
+    expect(JSON.stringify(result.config.dataSources)).not.toContain('disableExport');
+    expect(messages(result)).toContain('Table: It did not let readers export data, but Pick did');
+  });
+
+  it('stays on when the app offered it', async () => {
+    const result = await convert(['AttributeTable', { hideExportButton: false }]);
+    expect(JSON.stringify(result.config.dataSources)).not.toContain('disableExport');
+  });
+});
+
+describe('other settings', () => {
+  it('keeps the attachments of the table and names the order it loses', async () => {
+    const layerInfos = [
+      { id: 'roads', name: 'Roads', sortField: 'KIND', showAttachments: true },
+      { id: 'trees', name: 'Trees', sortField: 'OBJECTID' },
+    ];
+    const result = await convert(['AttributeTable', { layerInfos }]);
+    expect(find(result, 'table').config.enableAttachments).toBe(true);
+    expect(messages(result)).toContain('no longer start sorted: Roads by KIND.');
+  });
+
+  it('keeps a swipe without a chosen layer', async () => {
+    const result = await convert(['Swipe', null]);
+    expect(JSON.stringify(find(result, 'swipe').config)).toContain('widget_1-dataSource_1-trees');
+    expect(messages(result)).toContain('now it starts with Trees');
+    const several = await convert(['Swipe', { layerMode: 'mult', layer: 'roads', defaultLayers: [] }]);
+    expect(JSON.stringify(find(several, 'swipe').config)).toContain('widget_1-dataSource_1-group-roads');
+  });
+
+  it('writes the name of a widget without HTML entities', async () => {
+    const { config } = await convert(['Draw', {}, 'Parks &amp; <b>Trees</b>']);
+    expect(Object.values(config.widgets).map(({ label }) => label)).toContain('Parks & Trees');
+  });
+});

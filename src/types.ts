@@ -47,7 +47,12 @@ export interface WabConfig {
   portalUrl?: string;
   links?: Array<{ label?: string; url?: string }>;
   theme?: { name?: string; styles?: string[]; customStyles?: { mainBackgroundColor?: string } };
-  map?: { itemId?: string; portalUrl?: string; '3D'?: boolean; mapOptions?: { extent?: Extent } };
+  map?: {
+    itemId?: string;
+    portalUrl?: string;
+    '3D'?: boolean;
+    mapOptions?: { extent?: Extent; viewpoint?: Json };
+  };
   widgetOnScreen?: WabWidgetSet;
   widgetPool?: WabWidgetSet;
   titleColor?: string;
@@ -71,6 +76,7 @@ export interface WebMapLayer {
   url?: string;
   /** What the author of the map allows, when it is less than the service does. */
   capabilities?: unknown;
+  disablePopup?: unknown;
   layers?: WebMapLayer[];
 }
 

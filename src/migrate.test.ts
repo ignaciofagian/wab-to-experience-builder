@@ -222,12 +222,12 @@ describe('migrate', () => {
   });
 
   it('reports what it does not convert, with what to use instead', async () => {
-    const { report } = await migrate(input(pool('RelatedTableCharts', {}, { label: 'Buffer' })), client);
+    const { report } = await migrate(input(pool('ReviewerDashboard', {}, { label: 'Buffer' })), client);
     expect(report.issues).toContainEqual({
       level: 'unsupported',
       scope: 'widget',
       subject: 'Buffer',
-      message: 'The RelatedTableCharts widget is not converted. Add it by hand: Chart widget.',
+      message: 'The ReviewerDashboard widget is not converted. Add it by hand: Chart widget.',
     });
   });
 
@@ -425,10 +425,6 @@ describe('migrate', () => {
     expect(config.dialogs.dialog_1?.dialogBackground).toMatchObject({ color: '#000000cc' });
     const texts = Object.values(config.widgets).map((widget) => widget.config.text);
     expect(texts).toContain('<p><span style="color: #ffffff;">Hi</span></p>');
-  });
-
-  it('rejects apps with a web scene', async () => {
-    await expect(migrate(input({ map: { itemId: 'a', '3D': true } }), client)).rejects.toThrow('web scene');
   });
 
   describe('incomplete and unusual apps', () => {

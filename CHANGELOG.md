@@ -13,6 +13,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - Geoprocessing and Analysis.
 - Incident Analysis and Public Notification, and the search, directions, filters, symbols and report of every widget that becomes Near Me.
 - Field order, labels, read-only fields, snapping, splitting and merging of the editors.
+- District Lookup, Related Table Charts, Distance and Direction, Geo Lookup, Business Analyst and the old Geocoder.
+- Apps with a 3D web scene, with Daylight, Slides, Compass and their other tools.
 - A layout for phones.
 - Spatial filters, order and result fields of queries, and filters by relative dates.
 - The basemaps of each gallery, and the services, units and barriers of Directions.

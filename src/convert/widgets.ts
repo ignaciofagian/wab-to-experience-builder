@@ -16,8 +16,17 @@ import {
   type WidgetConverter,
 } from './helpers.ts';
 import { infographic } from './infographic.ts';
+import {
+  businessAnalyst,
+  daylight,
+  distanceAndDirection,
+  drawSettings,
+  geocoder,
+  geoLookup,
+} from './more-widgets.ts';
 import { nearMeConverters } from './near-me.ts';
 import { convertCondition, query } from './query.ts';
+import { districtLookup, relatedTableCharts } from './related.ts';
 import { convertSearch } from './search.ts';
 
 export function widgetName(widget: WabWidget): string {
@@ -466,6 +475,7 @@ export const widgetConverters: Record<string, WidgetConverter> = {
   BasemapGallery: basemapGallery,
   BatchAttributeEditor: batchEdit,
   Bookmark: bookmark,
+  BusinessAnalyst: businessAnalyst,
   Chart: chart,
   Coordinate: simple('widgets/arcgis/coordinates/', {
     coordinateSystem: [
@@ -486,24 +496,17 @@ export const widgetConverters: Record<string, WidgetConverter> = {
   }),
   CoordinateConversion: coordinateConversion,
   Directions: directions,
-  Draw: simple('widgets/arcgis/draw/', {
-    arrangement: 'Panel',
-    drawMode: 'continuous',
-    drawingTools: ['point', 'polyline', 'polygon', 'rectangle', 'circle', 'text'],
-    layerListMode: 'hide',
-    measurementsInfo: {
-      enableMeasurements: true,
-      fontsColor: [0, 0, 0, 1],
-      fontsSize: 12,
-      haloColor: [255, 255, 255, 1],
-      haloSize: 2,
-      decimalPlaces: { point: 5, line: 3, area: 3 },
-    },
-    measurementsUnitsInfos: [],
-    drawingElevationMode3D: 'on-the-ground',
-  }),
+  Draw: simple(
+    'widgets/arcgis/draw/',
+    drawSettings(['point', 'polyline', 'polygon', 'rectangle', 'circle', 'text']),
+  ),
+  Daylight: daylight,
+  DistanceAndDirection: distanceAndDirection,
+  DistrictLookup: districtLookup,
   Edit: edit,
   Filter: filter,
+  Geocoder: geocoder,
+  GeoLookup: geoLookup,
   Geoprocessing: geoprocessing,
   GroupFilter: groupFilter,
   Infographic: infographic,
@@ -548,8 +551,10 @@ export const widgetConverters: Record<string, WidgetConverter> = {
     });
   },
   Measurement: measurement,
+  Measurement3D: measurement,
   Print: print,
   Query: query,
+  RelatedTableCharts: relatedTableCharts,
   Search: (config, label, { app }) => convertSearch(config, label, app),
   Select: simple('widgets/common/select/', {
     useMap: true,
@@ -564,6 +569,7 @@ export const widgetConverters: Record<string, WidgetConverter> = {
     },
   }),
   Share: share,
+  Slides: bookmark,
   SmartEditor: edit,
   Summary: summary,
   Swipe: swipe,
@@ -573,12 +579,7 @@ export const widgetConverters: Record<string, WidgetConverter> = {
 
 /** What to use by hand for widgets that are not converted. */
 export const MANUAL_REPLACEMENTS: Record<string, string> = {
-  BusinessAnalyst: 'Business Analyst widget',
-  DistrictLookup: 'Near Me widget, which finds the area but not the place related to it',
-  DistanceAndDirection: 'Draw widget, with its measurements',
   ElevationProfile: 'Elevation Profile widget',
-  GeoLookup: 'Analysis widget, to join the areas to points loaded with the Add Data widget',
-  RelatedTableCharts: 'Chart widget',
   ReviewerDashboard: 'Chart widget',
   Survey123: 'Survey widget',
   UrlButton: 'Button widget',

@@ -384,9 +384,9 @@ describe('widgets that become Near Me', () => {
     expect(open).not.toContain('hosted layers');
   });
 
-  it('does not turn District Lookup into a search that loses its places', async () => {
+  it('drops District Lookup without the layer of its places', async () => {
     const result = await convert('DistrictLookup', { precinctLayerInfo: { id: 'lots' } });
     expect(byUri(result.config, 'near-me')).toBeUndefined();
-    expect(messages(result)).toContain('not the place related to it');
+    expect(messages(result)).toContain('the widget was dropped');
   });
 });

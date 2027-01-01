@@ -35,8 +35,11 @@ export interface MigrationResult {
 const MAP_TOOLS: Record<string, string> = {
   ExtentNavigate: 'canExtentNavigate',
   FullScreen: 'canFullScreen',
+  Compass: 'canCompass',
+  Home: 'canHome',
   HomeButton: 'canHome',
   MyLocation: 'canLocate',
+  Navigate: 'canNavigation',
   OverviewMap: 'canOverviewMap',
   Scalebar: 'canScaleBar',
   ZoomSlider: 'canZoom',
@@ -107,8 +110,7 @@ export async function migrate(
   const theme = source.theme?.name ?? 'FoldableTheme';
   log?.add('info', `App "${title}" with the ${theme.replace(/Theme$/, '')} theme, from ${input.source}`);
 
-  if (source.map?.['3D'])
-    throw new Error('The app shows a web scene. Only apps with a 2D web map can be migrated.');
+  const isScene = source.map?.['3D'] === true;
   if (input.webMapError) {
     report.warn(
       'map',
@@ -148,7 +150,7 @@ export async function migrate(
 
   app.dataSources[MAP_DATA_SOURCE_ID] = {
     id: MAP_DATA_SOURCE_ID,
-    type: 'WEB_MAP',
+    type: isScene ? 'WEB_SCENE' : 'WEB_MAP',
     itemId: source.map?.itemId,
     portalUrl,
     sourceLabel: title,
@@ -615,6 +617,15 @@ export async function migrate(
 
 /** An extent set in the app wins over the one of the web map. */
 function mapState(source: WabConfig): Json {
+  const viewPoint = source.map?.mapOptions?.viewpoint;
+  if (source.map?.['3D'])
+    return viewPoint?.camera
+      ? {
+          isUseCustomMapState: true,
+          initialMapDataSourceID: MAP_DATA_SOURCE_ID,
+          initialMapState: { viewPoint, rotation: Number(viewPoint.rotation) || 0, viewType: '3d' },
+        }
+      : { isUseCustomMapState: false };
   const extent = source.map?.mapOptions?.extent;
   if (!extent || ![extent.xmin, extent.ymin, extent.xmax, extent.ymax].every(Number.isFinite))
     return { isUseCustomMapState: false };

@@ -36,6 +36,7 @@ export interface LayerInfo {
   displayField?: string;
   capabilities: string;
   fields: readonly LayerField[];
+  relationships: readonly Json[];
   alias: (field: string) => string;
   esriType: (field: string) => string;
   /** Type in the terms of Experience Builder. */
@@ -222,6 +223,26 @@ export class AppBuilder {
     this.messageConfigs[id] = { id, widgetId: from, messageType, actions: [action] };
   }
 
+  /** Makes something happen in the data of a layer when a widget says that something happened in another. */
+  addDataMessage(
+    from: string,
+    messageType: string,
+    actionName: string,
+    config: { messageUseDataSource: DataSourceRef; actionUseDataSource: DataSourceRef } & Json,
+  ): void {
+    const id = this.nextId('messageConfig');
+    const action = {
+      actionId: `${actionName.replaceAll(' ', '-')}-${id}`,
+      messageWidgetId: from,
+      actionName,
+      description: null,
+      config,
+      version: EXB_VERSION,
+      useDataSources: [config.messageUseDataSource, config.actionUseDataSource],
+    };
+    this.messageConfigs[id] = { id, widgetId: from, messageType, actions: [action] };
+  }
+
   /** Reads the layers named in the settings of a widget at once, so that it does not wait for each one. */
   async readLayers(config: Json): Promise<void> {
     const found = JSON.stringify(config).matchAll(/"(https?:\/\/[^"\\?]+\/(?:Map|Feature)Server\/\d+)\/*"/g);
@@ -312,6 +333,13 @@ export class AppBuilder {
     return typeof allowed === 'string' && allowed !== '' && !/Editing|Create|Update|Delete/i.test(allowed);
   }
 
+  /** Without popups, clicking the features of a layer does not select them. */
+  popupOff({ mainDataSourceId }: DataSourceRef): boolean {
+    return [...this.mapLayers.values()].some(
+      ({ path, layer }) => path === mainDataSourceId && layer.disablePopup === true,
+    );
+  }
+
   layerTitle(layerId: string): string | undefined {
     return this.mapLayers.get(layerId)?.layer.title;
   }
@@ -332,6 +360,7 @@ export class AppBuilder {
       displayField?: string;
       capabilities?: string;
       fields?: LayerField[] | null;
+      relationships?: unknown;
     };
     let layer: Layer = {};
     const address = this.layerUrl(layerId, url);
@@ -351,6 +380,7 @@ export class AppBuilder {
       ...(layer.displayField ? { displayField: layer.displayField } : {}),
       capabilities: layer.capabilities ?? '',
       fields,
+      relationships: list(layer.relationships),
       alias: (name) => find(name)?.alias || name,
       esriType,
       type: (name) => jimuType(esriType(name)),

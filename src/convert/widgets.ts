@@ -66,6 +66,12 @@ const filter: WidgetConverter = async (config, label, { app }) => {
         autoApplyWhenWidgetOpen: false,
         collapseFilterExprs: items.length > 0,
       });
+    else if (items.length > 0)
+      app.report.warn(
+        'widget',
+        label,
+        'Readers can no longer write their own filters, as the layers of the web map are not known: add a custom filter in its settings.',
+      );
     for (const { ref } of layers)
       if (!fieldsBySource.has(ref.dataSourceId)) fieldsBySource.set(ref.dataSourceId, { ...ref });
   }
@@ -92,6 +98,12 @@ const filter: WidgetConverter = async (config, label, { app }) => {
     },
     useDataSources: [...fieldsBySource.values()] as never,
   });
+  if (config.zoombackto === true)
+    app.report.info(
+      'widget',
+      label,
+      'The map no longer goes back to its first extent when a filter is turned off.',
+    );
   if (config.zoomto === true)
     app.addMessage(id, 'DATA_SOURCE_FILTER_CHANGE', MAP_WIDGET_ID, 'zoomToFeature', {
       useDataSource: null,

@@ -26,6 +26,12 @@ const AREAS: Record<string, string> = {
 export const measurement: WidgetConverter = (config, label, { app }) => {
   // The units outside `measurement` are those of the template, not the ones the author chose.
   const settings = { ...config, ...obj(config.measurement) };
+  if (settings.showLocation === true)
+    app.report.info(
+      'widget',
+      label,
+      'It measures distances and areas; the Coordinates widget shows locations.',
+    );
   return app.addWidget({
     uri: 'widgets/arcgis/measurement/',
     label,

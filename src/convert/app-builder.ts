@@ -58,6 +58,13 @@ export function jimuType(esriType: string): 'STRING' | 'NUMBER' | 'DATE' {
 }
 
 /** Collects widgets, layouts, data sources and services, and gives them their ids. */
+/** Addresses of the same layer differ in their protocol, their case and the last slash. */
+const plainAddress = (url: string): string =>
+  url
+    .replace(/^https?:/i, '')
+    .replace(/\/+$/, '')
+    .toLowerCase();
+
 export class AppBuilder {
   readonly report: MigrationReport;
   readonly widgets: ExbConfig['widgets'] = {};
@@ -604,16 +611,17 @@ export class AppBuilder {
     return path;
   }
 
+  /** Id in the web map of the layer with an address. */
+  layerIdByUrl(url: string): string | undefined {
+    const target = plainAddress(url);
+    return [...this.mapLayers].find(([, { layer }]) => plainAddress(layer.url ?? '') === target)?.[0];
+  }
+
   private async pathByUrl(url: string): Promise<string | undefined> {
-    const normalize = (value: string): string =>
-      value
-        .replace(/^https?:/i, '')
-        .replace(/\/+$/, '')
-        .toLowerCase();
-    const target = normalize(url);
+    const target = plainAddress(url);
     for (const entry of this.mapLayers.values()) {
       if (!entry.layer.url) continue;
-      const own = normalize(entry.layer.url);
+      const own = plainAddress(entry.layer.url);
       if (own === target) return entry.path;
       const rest = target.startsWith(`${own}/`) ? target.slice(own.length + 1) : '';
       if (/^\d+$/.test(rest)) return this.subLayerPath(entry, Number(rest));

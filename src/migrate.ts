@@ -11,6 +11,7 @@ import { addHeader, floatingHeader, headerLinks } from './layout/header.ts';
 import { plainText, type WidgetContext } from './convert/helpers.ts';
 import { linkAddress } from './convert/html.ts';
 import { addPhoneLayouts, PHONE_HEADER_HEIGHT, placedLogo } from './layout/mobile.ts';
+import { secureAddresses } from './json.ts';
 import type { ResolvedInput } from './input.ts';
 import type { MigrationLog } from './log.ts';
 import { MigrationReport } from './report.ts';
@@ -94,7 +95,7 @@ export async function migrate(
   const { portalUrl } = input;
   const source = cleanApp(input.app);
   const report = new MigrationReport(log);
-  const app = new AppBuilder(client, report, input.webMap);
+  const app = new AppBuilder(client, report, secureAddresses(input.webMap));
   const title = plainText(source.title) || 'Web AppBuilder app';
   const frame = frameOf(source);
   const { design, themeName, color, iconColor, hasHeader, headerHeight, themeWidget } = frame;

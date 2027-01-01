@@ -429,6 +429,32 @@ describe('migrate', () => {
   });
 
   describe('incomplete and unusual apps', () => {
+    it('reaches the servers of Esri over HTTPS, which old apps do not name', async () => {
+      const service =
+        '//utility.arcgisonline.com/arcgis/rest/services/Utilities/PrintingTools/GPServer/Export';
+      const asked: string[] = [];
+      const spy: ArcGisClient = {
+        ...client,
+        getJson: async <T>(url: string): Promise<T> => {
+          asked.push(url);
+          return { parameters: [{ name: 'Layout_Template', choiceList: ['A4 Landscape'] }] } as T;
+        },
+      };
+      const print = pool('Print', { serviceURL: `http:${service}` });
+      const { config } = await migrate(input(print), spy);
+      expect(asked).toContain(`https:${service}`);
+      expect(JSON.stringify(config)).not.toContain(`http:${service}`);
+    });
+
+    it('ignores search sources that the author left empty', async () => {
+      const sources = [
+        { type: 'locator', name: 'Streets', url: 'https://example.com/GeocodeServer' },
+        { type: 'locator', name: '', url: '' },
+      ];
+      const { report } = await migrate(input(pool('Search', { sources })), client);
+      expect(report.issues.filter(({ level }) => level === 'unsupported')).toEqual([]);
+    });
+
     const screen = (...widgets: WabWidget[]): Partial<WabConfig> => ({ widgetOnScreen: { widgets } });
     const widget = (name: string, extra: Partial<WabWidget> = {}): WabWidget => ({
       name,
@@ -798,6 +824,20 @@ describe('convertExpression', () => {
       'PREVIOUS',
       'NONE',
     ]);
+  });
+
+  it('compares a field with another one', () => {
+    const compare = (operator: string) =>
+      convertExpression({
+        parts: [{ fieldObj: { name: 'GIRLS' }, operator, valueObj: { type: 'field', value: 'BOYS' } }],
+      });
+    const { expression, fields, unsupported } = compare('numberOperatorIsGreaterThan');
+    expect(unsupported).toEqual([]);
+    expect(fields).toEqual(['GIRLS', 'BOYS']);
+    expect(expression.parts).toMatchObject([
+      { valueOptions: { sourceType: 'FIELD', value: [{ value: 'BOYS', label: 'BOYS' }] } },
+    ]);
+    expect(compare('stringOperatorContains').unsupported).toHaveLength(1);
   });
 
   it('refuses fixed conditions without a value, which would filter nothing', () => {

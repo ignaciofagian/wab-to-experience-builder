@@ -79,7 +79,12 @@ export const edit: WidgetConverter = async (config, label, { app }) => {
     : [...list(editor.layerInfos), ...list(editor.tableInfos), ...list(config.updateLayers)];
   const wanted = chosen
     .filter((layer) => layer._editFlag !== false || chosen.every(({ _editFlag }) => _editFlag === false))
-    .map((layer) => ({ layer, id: text(obj(layer.featureLayer).id) ?? text(layer.id) }));
+    .map((layer) => {
+      const { id, url } = obj(layer.featureLayer);
+      // Old apps name their layers by address.
+      const byUrl = text(url) ? app.layerIdByUrl(String(url)) : undefined;
+      return { layer, id: text(id) ?? text(layer.id) ?? byUrl };
+    });
   // Without a choice, the widget edited every editable layer of the map.
   const entries =
     wanted.length > 0

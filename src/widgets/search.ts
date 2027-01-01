@@ -26,12 +26,15 @@ export interface WabSearchSource {
 const field = (name: string, type = 'STRING', alias = name): Json => ({ jimuName: name, name, type, alias });
 
 export const searchSources = (config: Json): WabSearchSource[] =>
-  list(config.sources).map((source) => ({
-    ...source,
-    url: text(source.url),
-    layerId: text(source.layerId),
-    searchFields: texts(source.searchFields),
-  })) as WabSearchSource[];
+  list(config.sources)
+    // The author can add a source and never fill it in.
+    .filter(({ url, layerId, name }) => text(url) ?? text(layerId) ?? text(name))
+    .map((source) => ({
+      ...source,
+      url: text(source.url),
+      layerId: text(source.layerId),
+      searchFields: texts(source.searchFields),
+    })) as WabSearchSource[];
 
 /** A layer where features are searched by their fields. */
 export async function layerSource(

@@ -31,6 +31,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ### Fixed
 
+- The panel of a button over the map closes when another one opens, as in Web AppBuilder.
 - Several pairs of related charts in one app: only those of the first pair were updated.
 - Export turned off by the app stays off in the layers inside map services too, and the report says when it cannot be kept.
 - Fixed dates written by authors more than twelve hours ahead of UTC were a day late.

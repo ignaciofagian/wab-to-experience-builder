@@ -223,7 +223,6 @@ function addMapButtons(
         iconColor: readableOn(design.mapButtonColor ?? color),
         activeColor: design.mapButtonColor ?? mix(color, '#000000', 0.3),
         step,
-        several: true,
         sizes,
       }),
     );

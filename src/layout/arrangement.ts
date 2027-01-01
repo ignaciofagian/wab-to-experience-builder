@@ -63,7 +63,6 @@ export interface ControllerOptions {
   panel?: Json;
   /** Size of the panels that open next to their button. */
   sizes?: Record<string, { width: number; height: number }>;
-  several?: boolean;
   /** Screen size that shows this controller. */
   size?: 'LARGE' | 'SMALL';
 }
@@ -84,14 +83,14 @@ export function addController(
     ids.map((widgetId) => ({ type: 'WIDGET', widgetId, bbox: {} })),
     'Controller layout',
   );
-  const { open = [], button, icon, shape = 'rectangle', color, iconColor, activeColor, several } = options;
+  const { open = [], button, icon, shape = 'rectangle', color, iconColor, activeColor } = options;
   const id = app.addWidget({
     uri: 'widgets/common/controller/',
     label: 'Widget Controller',
     config: {
       behavior: {
-        onlyOpenOne: !several,
-        openStarts: several ? [...open] : open.slice(0, 1),
+        onlyOpenOne: true,
+        openStarts: open.slice(0, 1),
         displayType: 'STACK',
         vertical: options.vertical === true,
         size: Object.fromEntries(

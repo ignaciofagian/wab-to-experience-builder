@@ -77,3 +77,4 @@ Without a counterpart in Experience Builder: Grid Overlay, Gridded Reference Gra
 - Widgets that shared a group become separate buttons. If the group started open, its first widget does.
 - The map can start one zoom level further out, because Experience Builder shows the whole extent that was saved.
 - Gauges are round, and do not change color with their value.
+- In dark apps, some panels such as the legend, the layer list and the filter can turn white.

@@ -1,6 +1,8 @@
 # wab-to-experience-builder
 
-Moves [ArcGIS Web AppBuilder](https://doc.arcgis.com/en/web-appbuilder/) apps to [ArcGIS Experience Builder](https://doc.arcgis.com/en/experience-builder/).
+Converts [ArcGIS Web AppBuilder](https://doc.arcgis.com/en/web-appbuilder/) apps to [ArcGIS Experience Builder](https://doc.arcgis.com/en/experience-builder/).
+
+**[Convert an app online](https://ignaciofagian.github.io/wab-to-experience-builder/)**. There is nothing to install, and the page has an example to try.
 
 Esri is retiring Web AppBuilder, and its apps have to be rebuilt by hand. This tool writes a first version of each new app, with its web map, layout, widgets, colors and settings, and a report of what is left to do. The original apps are not changed.
 
@@ -18,18 +20,12 @@ The examples are public apps of the [Esri Disaster Response Program](https://www
 
 Beta. Converted apps have been opened in the Experience Builder viewer, but not yet in the editor of the Developer Edition. Review every app before publishing it.
 
-## Getting started
+## How to use it
 
-You need [Node.js](https://nodejs.org) 22.18 or later and [pnpm](https://pnpm.io).
-
-```sh
-git clone https://github.com/ignaciofagian/wab-to-experience-builder.git
-cd wab-to-experience-builder
-pnpm install
-pnpm web
-```
-
-A page opens in your browser. Paste the link of an app, or your ArcGIS user name to choose from all your apps, review the result and download it.
+1. Open the [converter](https://ignaciofagian.github.io/wab-to-experience-builder/).
+2. Paste the link of an app, or your ArcGIS user name to choose from all your apps.
+3. Review the result, and what is left to do.
+4. Download the new apps and [open them in Experience Builder](#open-the-result-in-experience-builder).
 
 ![The page lists the apps of a user, converts three of them and shows what is left to do](docs/demo.gif)
 
@@ -47,6 +43,17 @@ The conversion happens in your browser. Apps go from their portal to the page an
 | In a portal that blocks other pages | Use the command line                                                           |
 
 A token is sent only to the servers of its portal. It is not saved, and it never appears in the files or the log.
+
+### Run it on your computer
+
+Use this for a portal that only your network can reach, or if you prefer not to type a token in a public page. You need [Node.js](https://nodejs.org) 22.18 or later and [pnpm](https://pnpm.io).
+
+```sh
+git clone https://github.com/ignaciofagian/wab-to-experience-builder.git
+cd wab-to-experience-builder
+pnpm install
+pnpm web
+```
 
 ### Open the result in Experience Builder
 

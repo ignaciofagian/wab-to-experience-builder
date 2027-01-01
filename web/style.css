@@ -286,6 +286,10 @@ button.plain {
   color: var(--accent);
 }
 
+#example {
+  padding: 0;
+}
+
 .app-list {
   max-height: 340px;
   margin: 6px 0 14px;

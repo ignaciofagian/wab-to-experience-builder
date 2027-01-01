@@ -24,6 +24,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - The basemaps of each gallery, and the services, units and barriers of Directions.
 - Tabs for the widgets that shared a cell of the Dashboard theme.
 - A page that guides the migration in three steps: choose the apps, from a link or a user name, review a drawing of each one, and download them together.
+- An online version of the page, with an example to try.
 - A log of each migration, `migration-log.txt`, and the list of migrated widgets in the report.
 - `wab2exb` command-line interface, which converts several apps and lists those of a user, and a TypeScript API.
 

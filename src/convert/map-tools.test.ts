@@ -285,6 +285,40 @@ describe('other settings', () => {
     expect(result.report.issues.filter(({ level }) => level === 'unsupported')).toEqual([]);
   });
 
+  it('keeps the dates, interval and layers of a time slider', async () => {
+    const end = (timeConfig: Json): Json => ({ timeConfig });
+    const customTimeConfig = {
+      startTime: end({ timeMode: 'time', time: 315529200000 }),
+      endTime: end({
+        timeMode: 'today',
+        calender: { operator: '-', number: 2, unit: 'esriTimeUnitsWeeks' },
+      }),
+      interval: { number: 1, units: 'esriTimeUnitsYears' },
+      displayAllData: true,
+    };
+    const customLayersConfig = [
+      { id: 'roads', isTimeEnable: true },
+      { id: 'trees', isTimeEnable: false },
+    ];
+    const own = { isHonorWebMap: false, customTimeConfig, customLayersConfig };
+    const result = await convert(['TimeSlider', own]);
+    expect(find(result, 'timeline').config).toMatchObject({
+      honorTimeSettings: false,
+      timeSettings: {
+        layerList: [{ dataSourceId: 'dataSource_1-group-roads' }],
+        startTime: { value: 315529200000 },
+        endTime: { value: 'TODAY', offset: { val: -14, unit: 'day' } },
+        timeDisplayStrategy: 'CUMULATIVE',
+        stepLength: { val: 1, unit: 'year' },
+      },
+    });
+    expect(messages(result)).not.toContain('Time');
+    // Without its layers it would move all the others.
+    const gone = await convert(['TimeSlider', { ...own, customLayersConfig: [{ id: 'gone' }] }]);
+    expect(find(gone, 'timeline').config).toMatchObject({ honorTimeSettings: true, timeSettings: null });
+    expect(messages(gone)).toContain('Its own dates and interval must be set again');
+  });
+
   it('writes the name of a widget without HTML entities', async () => {
     const { config } = await convert(['Draw', {}, 'Parks &amp; <b>Trees</b>']);
     expect(Object.values(config.widgets).map(({ label }) => label)).toContain('Parks & Trees');

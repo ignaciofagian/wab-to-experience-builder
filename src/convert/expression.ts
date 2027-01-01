@@ -260,6 +260,10 @@ function lacksValue({ valueObj = {} }: WabCondition, operator: string): boolean 
   return toChoices(valueObj.value).length === 0;
 }
 
+/** Conditions that can compare a field with another one. */
+const COMPARES_FIELDS =
+  /^(STRING_OPERATOR_IS(_NOT)?|NUMBER_OPERATOR_IS(_NOT|_AT_LEAST|_AT_MOST|_LESS_THAN|_GREATER_THAN)?|DATE_OPERATOR_IS_(NOT_ON|(ON_OR_)?(BEFORE|AFTER)|ON))$/;
+
 /** Which other conditions narrow the choices of one the reader fills in. */
 const CASCADES: Record<string, string> = { all: 'ALL', previous: 'PREVIOUS' };
 
@@ -288,6 +292,28 @@ export function convertExpression(source: WabExpression): ConvertedExpression {
     const field = condition.fieldObj?.name;
     const operator = convertOperator(condition.operator);
     const ask = condition.interactiveObj;
+    const other = condition.valueObj?.type === 'field' ? condition.valueObj.value : undefined;
+    if (field && operator && !ask && typeof other === 'string' && other && COMPARES_FIELDS.test(operator)) {
+      result.filtersAtOnce = true;
+      for (const name of [field, other]) if (!result.fields.includes(name)) result.fields.push(name);
+      return [
+        {
+          type: 'SINGLE',
+          jimuFieldName: field,
+          operator,
+          valueOptions: {
+            isValid: true,
+            sourceType: 'FIELD',
+            inputEditor: 'FIELD_SELECTOR',
+            value: [{ value: other, label: other }],
+          },
+          displayType: 'NONE',
+          askForValueOptions: null,
+          displayLabel: null,
+          caseSensitive: condition.caseSensitive === true,
+        },
+      ];
+    }
     const dates = operator ? convertDates(condition, operator, sql) : undefined;
     const hasSavedDate = dates?.hasFixedDate === true;
     const source = condition.valueObj?.type;

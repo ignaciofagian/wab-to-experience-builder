@@ -63,6 +63,12 @@ describe('edit widgets', () => {
     ]);
   });
 
+  it('finds the layers that old apps name by address', async () => {
+    const byAddress = trees({ featureLayer: { url: `${TREES.replace('https:', 'http:')}/` } });
+    const { layers } = await convert('Edit', { editor: { layerInfos: [byAddress] } });
+    expect(layers.map(({ name }) => name)).toEqual(['Trees']);
+  });
+
   it('edits every layer of the map when the app followed the web map', async () => {
     const editor = { layerInfos: [trees()], honorSettingOfWebmap: true };
     const { layers } = await convert('Edit', { editor });

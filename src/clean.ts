@@ -1,5 +1,5 @@
 import type { GridNode } from './layout/arrangement.ts';
-import { list, obj, text, texts } from './json.ts';
+import { list, obj, secureAddresses, text, texts } from './json.ts';
 import type { Extent, Json, WabConfig, WabPosition, WabWidget, WabWidgetSet } from './types.ts';
 
 /** Number of pixels, also when it was saved as text. */
@@ -85,7 +85,7 @@ export function cleanGrid(value: unknown): GridNode[] | undefined {
  * versions have values of other types, and one of them must not stop the whole app.
  */
 export function cleanApp(value: unknown): WabConfig {
-  const app = obj(value);
+  const app = obj(secureAddresses(value));
   const map = obj(app.map);
   const theme = obj(app.theme);
   const extent = obj(map.mapOptions).extent;

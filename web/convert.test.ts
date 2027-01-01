@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { MigrationLog } from '../src/log.ts';
+import { ArcGisRequestError } from '../src/arcgis/client.ts';
 import { convertLink, explainError, filesOf, listApps } from './convert.ts';
 import { zip } from './zip.ts';
 
@@ -46,6 +47,14 @@ describe('convertLink', () => {
     expect(await fail('hello')).toContain('Paste the full link');
     expect(await fail('c'.repeat(32))).toContain('There is no app with that link');
     expect(await fail(link('https://host.org/portal'), 'host.org')).toContain('command-line tool');
+  });
+});
+
+describe('errors', () => {
+  it('does not ask for a token when the organization is closed', () => {
+    const closed = new ArcGisRequestError('Subscription is canceled, the item is not accessible', APP, 403);
+    expect(explainError(closed)).toContain('organization of this app is closed');
+    expect(explainError(new ArcGisRequestError('No permission', APP, 403))).toContain('Add a token');
   });
 });
 

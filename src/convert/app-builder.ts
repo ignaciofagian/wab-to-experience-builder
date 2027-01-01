@@ -1,3 +1,4 @@
+import { imageSize, type ImageSize } from '../arcgis/image-size.ts';
 import { ArcGisRequestError, type ArcGisClient } from '../arcgis/client.ts';
 import { portalJson } from '../input.ts';
 import { list, obj, text } from '../json.ts';
@@ -263,6 +264,11 @@ export class AppBuilder {
       for (let url = urls.pop(); url; url = urls.pop()) await this.client.getJson(url).catch(() => undefined);
     };
     await Promise.all(Array.from({ length: 8 }, next));
+  }
+
+  async imageSize(url: string): Promise<ImageSize | undefined> {
+    const data = await this.client.getBytes?.(url).catch(() => undefined);
+    return data && imageSize(data);
   }
 
   /** Description of a geoprocessing task: `gone` when its server says there is none, nothing when it cannot be read. */

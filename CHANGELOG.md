@@ -34,3 +34,6 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - Fixed dates written by authors more than twelve hours ahead of UTC were a day late.
 - Related charts without a field for their labels.
 - The report names the custom filters, search boxes, axis titles and zoom settings that are lost.
+- Gauges stayed empty in the converted app.
+- Wide logos were drawn too small in the header.
+- The widgets of a group lost their place in the bar, and did not open at start when the group did.

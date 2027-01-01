@@ -8,6 +8,15 @@ import { linkAddress } from '../convert/html.ts';
 /** Rough width of a text, to leave room for what comes after it. */
 const textWidth = (text: string, size: number): number => Math.ceil(text.length * size * 0.6);
 
+const MAX_LOGO_WIDTH = 180;
+
+/** Width of a logo in the header, which Web AppBuilder drew 30 pixels high. */
+async function logoWidth(url: string, height: number, app: AppBuilder): Promise<number> {
+  const image = await app.imageSize(url);
+  const width = image ? Math.round((30 * image.width) / image.height) : height;
+  return Math.min(Math.max(width, height), MAX_LOGO_WIDTH);
+}
+
 function addLogo(source: WabConfig, title: string, context: WidgetContext): string | undefined {
   // `images/app-logo.png` is the logo every new app gets, not one the author chose.
   if (!source.logo || source.logo === 'images/app-logo.png') return undefined;
@@ -67,7 +76,7 @@ function centerText(app: AppBuilder, id: string): void {
 }
 
 /** Header bar: logo, title, subtitle and links from the left, buttons and search from the right. */
-export function addHeader(
+export async function addHeader(
   source: WabConfig,
   title: string,
   color: string,
@@ -76,15 +85,16 @@ export function addHeader(
   controller: { id: string; width: number } | undefined,
   searchId: string | undefined,
   context: WidgetContext,
-): string {
+): Promise<string> {
   const items: LayoutItem[] = [];
   const subtitle = plainText(source.subtitle);
   let left = 10;
   const logo = addLogo(source, title, context);
-  if (logo) {
+  if (logo && source.logo) {
     const size = Math.min(40, height - 6);
-    items.push(pin(logo, { left, top: (height - size) / 2 }, size, size));
-    left += size + 8;
+    const width = await logoWidth(context.assetUrl(source.logo), size, context.app);
+    items.push(pin(logo, { left, top: (height - size) / 2 }, width, size));
+    left += width + 8;
   }
   const size = height > 60 ? 24 : 20;
   const width = textWidth(title, size) + (subtitle ? textWidth(subtitle, size - 6) + 12 : 0) + 8;

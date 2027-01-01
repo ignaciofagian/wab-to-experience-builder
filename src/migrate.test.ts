@@ -520,6 +520,35 @@ describe('migrate', () => {
       expect(Object.values(config.widgets).map(({ label }) => label)).not.toContain('Legend');
     });
 
+    it('opens the first widget of a group that started open, in the order of the bar', async () => {
+      const groups = [
+        { index: 2, openAtStart: true, widgets: [widget('About', {}), widget('Legend')] },
+      ] as never;
+      const widgets = [{ ...widget('LayerList'), index: 3 }];
+      const { config } = await migrate(input({ widgetPool: { widgets, groups } }), client);
+      const { behavior } = byUri(config, 'controller').config as {
+        behavior: { openStarts: string[]; size: Json };
+      };
+      const kinds = Object.keys(behavior.size).map((id) => config.widgets[id]?.uri);
+      expect(kinds[0]).toContain('/text/');
+      expect(kinds[2]).toContain('map-layers');
+      expect(behavior.openStarts).toEqual([Object.keys(behavior.size)[0]]);
+    });
+
+    it('gives a wide logo the room it needs, and a square when it cannot be read', async () => {
+      const gif = Uint8Array.from([0x47, 0x49, 0x46, 0x38, 0x39, 0x61, 44, 1, 100, 0]);
+      const app = { logo: 'https://example.com/logo.gif', theme: { name: 'FoldableTheme' } };
+      const logoBox = async (reader: ArcGisClient): Promise<unknown> => {
+        const { config } = await migrate(input(app), reader);
+        const { id } = byUri(config, 'image');
+        const items = Object.values(config.layouts).flatMap(({ content }) => Object.values(content));
+        return items.find(({ widgetId }) => widgetId === id)?.bbox;
+      };
+      expect(await logoBox({ ...client, getBytes: async () => gif })).toMatchObject({ width: '90px' });
+      const unreadable = { ...client, getBytes: () => Promise.reject(new Error('offline')) };
+      expect(await logoBox(unreadable)).toEqual(await logoBox(client));
+    });
+
     it('names the groups that Dashboard never showed', async () => {
       const groups = [{ label: 'Tools', widgets: [widget('Legend')] }];
       const app = { theme: { name: 'DashboardTheme' }, widgetPool: { groups } };
@@ -786,6 +815,31 @@ describe('migrate', () => {
         expect(byUri(config, 'image').config.functionConfig).toMatchObject({
           linkParam: { linkType: 'WEB_ADDRESS', value: 'https://example.com/data' },
         });
+      });
+
+      it('gives a gauge the output it needs to be drawn', async () => {
+        const value = { type: 'sum', field: 'LENGTH' };
+        const statistics = [
+          { type: 'value', config: { type: 'stat', value } },
+          { type: 'range', config: { type: 'fixed', value: 0 } },
+          { type: 'range', config: { type: 'fixed', value: 50 } },
+        ];
+        const config = {
+          dataSource: { dataSourceType: 'DATA_SOURCE_FROM_FRAMEWORK', frameWorkDsId: 'ds1' },
+          dijits: [{ type: 'gauge', id: 'g', config: { statistics } }],
+          layout: layout('g'),
+        };
+        const app = {
+          ...pool('Infographic', config),
+          dataSource: { dataSources: { ds1: { type: 'Features', url: ROADS } } },
+        };
+        const { config: result } = await migrate(input(app), client);
+        const [output] = byUri(result, 'chart').outputDataSources ?? [];
+        expect(result.dataSources[output ?? '']).toMatchObject({
+          isOutputFromWidget: true,
+          schema: { fields: { displayValue: { originFields: ['LENGTH'] } } },
+        });
+        expect(brokenReferences(result)).toEqual([]);
       });
 
       it('names the pieces that have no place in the layout', async () => {

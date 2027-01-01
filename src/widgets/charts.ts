@@ -95,7 +95,12 @@ const decimal = (digits: number): Json => ({
 });
 
 /** The chart computes its own data source, which other widgets and the builder read. */
-function addOutput(app: AppBuilder, id: string, input: ChartInput, columns: Record<string, Json>): string {
+function addOutput(
+  app: AppBuilder,
+  id: string,
+  input: { ref: DataSourceRef; label: string },
+  columns: Record<string, Json>,
+): string {
   const output = `${id}_output`;
   const { ref } = input;
   const label = `${input.label} statistics`;
@@ -365,63 +370,81 @@ export interface GaugeInput {
 export function addGauge(app: AppBuilder, input: GaugeInput): string {
   const { ref, field, minimum, maximum } = input;
   const textColor = input.textColor ?? TEXT;
-  return app.addWidget({
-    uri: 'widgets/common/chart/',
-    label: input.label,
-    config: {
-      template: 'gauge',
-      webChart: {
-        version: CHART_VERSION,
-        id: 'gauge',
-        type: 'chart',
-        innerRadius: 70,
-        startAngle: -200,
-        endAngle: 20,
-        dataSource: {
-          query: {
-            outStatistics: [
-              {
-                statisticType: OPERATIONS[input.statistic] ?? 'sum',
-                onStatisticField: field,
-                outStatisticFieldName: 'displayValue',
-              },
-            ],
-          },
-        },
-        colorMatch: false,
-        series: [{ type: 'gaugeSeries', id: field, name: field, x: 'displayValue', featureIndex: 0 }],
-        axes: [
-          {
-            type: 'chartAxis',
-            visible: true,
-            title: chartText(textColor, 14),
-            labels: chartText(textColor, 12, '', true),
-            innerLabel: chartText(textColor, 20, '', true),
-            needle: {
-              type: 'gaugeNeedle',
-              visible: true,
-              startWidth: 12,
-              endWidth: 2,
-              innerRadius: 0,
-              displayPin: false,
-              symbol: area(input.gaugeColor ?? 'var(--sys-color-primary-main)'),
-            },
-            ticks: { type: 'gaugeAxisTick', visible: true },
-            guides: [],
-            valueFormat: decimal(input.decimalPlaces ?? 2),
-            minimum,
-            maximum,
-            lineSymbol: line(input.gaugeColor ?? LINE, 3),
-          },
-        ],
-        background: input.background ?? PAPER,
-        title: chartText(textColor, 16),
-        footer: chartText(textColor, 12),
-      },
-      tools: { cursorEnable: false },
+  const innerLabel = chartText(textColor, 20, '', true) as { content: Json };
+  // Below the needle, where new gauges have it.
+  Object.assign(innerLabel.content, { verticalAlignment: 'bottom', yoffset: '22%' });
+  const id = app.nextId('widget');
+  // Without an output the widget stays empty.
+  const output = addOutput(app, id, input, {
+    displayValue: {
+      jimuName: 'displayValue',
+      name: 'displayValue',
+      type: 'NUMBER',
+      esriType: 'esriFieldTypeDouble',
+      alias: 'displayValue',
+      originFields: [field],
     },
-    enableDataAction: false,
-    useDataSources: [{ ...ref, fields: [field] }],
-    outputDataSources: [],
   });
+  return app.addWidget(
+    {
+      uri: 'widgets/common/chart/',
+      label: input.label,
+      config: {
+        template: 'gauge',
+        webChart: {
+          version: CHART_VERSION,
+          id: 'gauge',
+          type: 'chart',
+          innerRadius: 70,
+          startAngle: -200,
+          endAngle: 20,
+          dataSource: {
+            query: {
+              outStatistics: [
+                {
+                  statisticType: OPERATIONS[input.statistic] ?? 'sum',
+                  onStatisticField: field,
+                  outStatisticFieldName: 'displayValue',
+                },
+              ],
+            },
+          },
+          colorMatch: false,
+          series: [{ type: 'gaugeSeries', id: field, name: field, x: 'displayValue', featureIndex: 0 }],
+          axes: [
+            {
+              type: 'chartAxis',
+              visible: true,
+              title: chartText(textColor, 14),
+              labels: chartText(textColor, 12, '', true),
+              innerLabel,
+              needle: {
+                type: 'gaugeNeedle',
+                visible: true,
+                startWidth: 12,
+                endWidth: 2,
+                innerRadius: 0,
+                displayPin: false,
+                symbol: area(input.gaugeColor ?? 'var(--sys-color-primary-main)'),
+              },
+              ticks: { type: 'gaugeAxisTick', visible: true },
+              guides: [],
+              valueFormat: decimal(input.decimalPlaces ?? 2),
+              minimum,
+              maximum,
+              lineSymbol: line(input.gaugeColor ?? LINE, 3),
+            },
+          ],
+          background: input.background ?? PAPER,
+          title: chartText(textColor, 16),
+          footer: chartText(textColor, 12),
+        },
+        tools: { cursorEnable: false },
+      },
+      enableDataAction: false,
+      useDataSources: [{ ...ref, fields: [field] }],
+      outputDataSources: [output],
+    },
+    id,
+  );
 }

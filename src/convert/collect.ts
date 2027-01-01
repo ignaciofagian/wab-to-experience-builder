@@ -173,15 +173,20 @@ export async function collectWidgets(
       'Widget pool',
       `The ${frame.themeName} theme has no bar for these widgets, so they were not visible and are left out.`,
     );
-  for (const widget of showsPool ? (source.widgetPool?.widgets ?? []) : []) {
-    if (widget.visible !== false) await addButton(widget);
-  }
-  for (const group of showsPool ? poolGroups : []) {
-    const widgets = (group.widgets ?? []).filter((widget) => widget.visible !== false);
-    if (widgets.length > 1)
-      report.warn('app', group.label || 'Widget group', 'The widgets of this group became separate buttons.');
-    for (const widget of widgets) await addButton(widget);
-  }
+  const entries = [
+    ...(source.widgetPool?.widgets ?? []).map((widget) => ({ index: widget.index, widgets: [widget] })),
+    ...poolGroups.map(({ index, label, openAtStart, widgets = [] }) => {
+      const visible = widgets.filter((widget) => widget.visible !== false);
+      if (showsPool && visible.length > 1)
+        report.warn('app', label || 'Widget group', 'The widgets of this group became separate buttons.');
+      const [first, ...others] = visible;
+      return { index, widgets: first && openAtStart ? [{ ...first, openAtStart }, ...others] : visible };
+    }),
+  ];
+  if (entries.every(({ index }) => index !== undefined))
+    entries.sort((a, b) => Number(a.index) - Number(b.index));
+  for (const { widgets } of showsPool ? entries : [])
+    for (const widget of widgets) if (widget.visible !== false) await addButton(widget);
   // The bar of this theme has these tools built in.
   if (design.controller === 'dart')
     for (const uri of ['ZoomSlider', 'HomeButton', 'MyLocation'])

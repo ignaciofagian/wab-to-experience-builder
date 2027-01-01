@@ -46,6 +46,7 @@ function cleanWidget(widget: Json): WabWidget {
     icon: text(widget.icon),
     visible: widget.visible !== false,
     openAtStart: widget.openAtStart === true,
+    index: pixels(widget.index),
     position: widget.position ? cleanPosition(widget.position) : undefined,
     config: text(widget.config) ?? obj(widget.config),
   });
@@ -60,6 +61,8 @@ function cleanSet(value: unknown): WabWidgetSet {
         id: text(group.id),
         label: text(group.label),
         visible: group.visible !== false,
+        openAtStart: group.openAtStart === true,
+        index: pixels(group.index),
         panel: { position: cleanPosition(obj(group.panel).position) },
         widgets: list(group.widgets).map(cleanWidget),
       }),
